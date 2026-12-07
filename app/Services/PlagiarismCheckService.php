@@ -138,8 +138,8 @@ class PlagiarismCheckService
             }
         }
 
-        // 3. Pilih hingga 10 kalimat terdistribusi merata dari awal-tengah-akhir untuk dicek ke database Online (cepat & aman untuk serverless!)
-        $maxOnlineQueries = 10;
+        // 3. Pilih hingga 16 kalimat terdistribusi merata dari awal-tengah-akhir untuk dicek ke database Online (cepat & representatif!)
+        $maxOnlineQueries = 16;
         $onlineIndices = $this->pickDistributedIndices($candidateIndices, $maxOnlineQueries);
 
         // Kumpulkan query frasa unik per kalimat terpilih
@@ -149,6 +149,7 @@ class PlagiarismCheckService
             if ($phrase !== '') {
                 $queryPlans[$idx] = $phrase;
                 $sentenceMeta[$idx]['checked'] = true;
+                $sentenceMeta[$idx]['queried_online'] = true;
             }
         }
 
@@ -195,21 +196,31 @@ class PlagiarismCheckService
             }
         }
 
-        // 5. Hitung statistik & peringkat sumber (persis gaya Turnitin Match Overview)
+        // 5. Hitung statistik & peringkat sumber (persis gaya Turnitin Match Overview tanpa dilusi penyebut semu!)
         $checkedWords = 0;
+        $queriedSampleWords = 0;
+        $queriedMatchedWords = 0;
         $matchedWordsTotal = 0;
         $academicWords = 0;
         $webWords = 0;
         $localWords = 0;
         $checkedSentCount = 0;
+        $hasLocalCorpus = isset($sourcesPool['local_compare_doc']);
 
         foreach ($sentenceMeta as $meta) {
             if ($meta['checked'] && $meta['word_count'] > 0) {
                 $checkedWords += $meta['word_count'];
                 $checkedSentCount++;
+                $isQueriedOnline = !empty($meta['queried_online']);
+                if ($isQueriedOnline) {
+                    $queriedSampleWords += $meta['word_count'];
+                }
                 if ($meta['source_key'] !== null && isset($sourcesPool[$meta['source_key']])) {
                     $contribWords = (int) round($meta['word_count'] * min(1.0, max(0.35, $meta['match_percent'] / 100.0)));
                     $matchedWordsTotal += $contribWords;
+                    if ($isQueriedOnline) {
+                        $queriedMatchedWords += $contribWords;
+                    }
                     $sourcesPool[$meta['source_key']]['matched_words'] += $contribWords;
                     $sourcesPool[$meta['source_key']]['matched_sentences']++;
 
@@ -225,7 +236,13 @@ class PlagiarismCheckService
             }
         }
 
-        $denom = max(1, $checkedWords);
+        // Gunakan penyebut sampel kalimat yang benar-benar di-query ke internet (atau diperluas bila sumber yang sama cocok di kalimat lain)
+        // agar naskah panjang 20.000 kata tidak terkesan "1% aman palsu" hanya karena kalimat non-sampel tidak ikut di-query ke web!
+        if ($hasLocalCorpus || $queriedSampleWords <= 0) {
+            $denom = max(1, $checkedWords);
+        } else {
+            $denom = max(1, $queriedSampleWords, $matchedWordsTotal);
+        }
         $overallScore = round(min(100.0, ($matchedWordsTotal / $denom) * 100.0), 1);
         $academicScore = round(min(100.0, ($academicWords / $denom) * 100.0), 1);
         $webScore = round(min(100.0, ($webWords / $denom) * 100.0), 1);

@@ -560,7 +560,7 @@ class StudentToolsController extends Controller
     public function compressPdf(Request $request)
     {
         $request->validate([
-            'file' => 'required|file|max:25600',
+            'file' => 'required|file|mimes:pdf|max:25600',
             'level' => 'nullable|string|in:low,recommended,extreme',
         ]);
 
@@ -594,7 +594,7 @@ class StudentToolsController extends Controller
     {
         $request->validate([
             'files' => 'required|array|min:2|max:20',
-            'files.*' => 'required|file|max:25600',
+            'files.*' => 'required|file|mimes:pdf|max:25600',
             'output_name' => 'nullable|string|max:120',
         ]);
 
@@ -626,7 +626,7 @@ class StudentToolsController extends Controller
     public function removeBg(Request $request)
     {
         $request->validate([
-            'file' => 'required|file|max:15360',
+            'file' => 'required|file|mimes:png,jpg,jpeg,webp|max:15360',
         ]);
 
         $file = $request->file('file');
@@ -656,6 +656,12 @@ class StudentToolsController extends Controller
             return '';
         }
 
+        $docStat = $zip->statName('word/document.xml');
+        if (is_array($docStat) && ($docStat['size'] ?? 0) > 15 * 1024 * 1024) {
+            $zip->close();
+            return '';
+        }
+
         $xmlContent = $zip->getFromName('word/document.xml');
         if (!$xmlContent) {
             $zip->close();
@@ -665,11 +671,14 @@ class StudentToolsController extends Controller
         // Peta relasi gambar (rId -> data URI) agar logo kampus / foto lampiran di .docx ikut tampil di PDF
         $imageMap = [];
         if ($includeImages) {
-            $relsXml = $zip->getFromName('word/_rels/document.xml.rels');
+            $relsStat = $zip->statName('word/_rels/document.xml.rels');
+            $relsXml = (is_array($relsStat) && ($relsStat['size'] ?? 0) <= 2 * 1024 * 1024)
+                ? $zip->getFromName('word/_rels/document.xml.rels')
+                : false;
             if ($relsXml) {
                 $relsDom = new \DOMDocument();
                 $prevErr = libxml_use_internal_errors(true);
-                $relsDom->loadXML($relsXml);
+                $relsDom->loadXML($relsXml, LIBXML_NONET | LIBXML_NOCDATA);
                 libxml_clear_errors();
                 libxml_use_internal_errors($prevErr);
 
@@ -701,7 +710,7 @@ class StudentToolsController extends Controller
 
         $dom = new \DOMDocument();
         $prevErr = libxml_use_internal_errors(true);
-        $dom->loadXML($xmlContent);
+        $dom->loadXML($xmlContent, LIBXML_NONET | LIBXML_NOCDATA);
         libxml_clear_errors();
         libxml_use_internal_errors($prevErr);
 

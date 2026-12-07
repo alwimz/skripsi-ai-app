@@ -131,7 +131,7 @@
                 Paket Harga &amp; Tier Akun
             </h1>
             <p style="font-size: 14px; color: #475569; max-width: 680px; margin: 0;">
-                Bayar sekali sesuai kuota naskah atau pilih Unlimited — semua fitur aktif setelah konfirmasi Admin.
+                Bayar sekali sesuai kuota naskah atau pilih Unlimited — <strong>aktif otomatis instan 24 jam</strong> setelah pembayaran berhasil.
             </p>
         </div>
 

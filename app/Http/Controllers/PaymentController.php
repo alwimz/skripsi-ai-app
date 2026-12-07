@@ -290,7 +290,7 @@ class PaymentController extends Controller
             return response()->json(['status' => 'ignored'], 200);
         }
 
-        if ($amount > 0 && $amount !== (int) $tx->amount) {
+        if ($amount <= 0 || $amount !== (int) $tx->amount) {
             return response()->json(['message' => 'Amount mismatch'], 422);
         }
 
@@ -374,7 +374,11 @@ class PaymentController extends Controller
             return response()->json(['message' => 'Amount mismatch'], 422);
         }
 
-        $mayarId = $this->extractMayarId($tx) ?: ($candidateIds[0] ?? '');
+        $storedMayarId = $this->extractMayarId($tx);
+        $mayarId = $storedMayarId !== '' ? $storedMayarId : ($candidateIds[0] ?? '');
+        if ($mayarId === '') {
+            return response()->json(['message' => 'Missing Mayar payment identifier'], 422);
+        }
         $verification = $this->billing->verifyMayarTransaction($mayarId, (int) $tx->amount);
         if (empty($verification['verified'])) {
             return response()->json(['message' => 'Verification failed'], 422);
@@ -426,7 +430,7 @@ class PaymentController extends Controller
             $mayarTxId = trim((string) ($dataObj['transactionId'] ?? ''));
             $checkoutUrl = trim((string) ($dataObj['link'] ?? ($dataObj['payment_url'] ?? '')));
 
-            if (!$res->successful() || $checkoutUrl === '') {
+            if (!$res->successful() || $checkoutUrl === '' || ($mayarId === '' && $mayarTxId === '')) {
                 $errMsg = $json['messages'] ?? $json['message'] ?? $json['error'] ?? ('HTTP ' . $res->status());
                 return response()->json([
                     'status' => 'error',
@@ -489,31 +493,41 @@ class PaymentController extends Controller
             Log::error('Mayar createTransaction error: ' . $e->getMessage());
             return response()->json([
                 'status' => 'error',
-                'message' => 'Terjadi kendala menghubungi Mayar: ' . $e->getMessage(),
+                'message' => 'Terjadi kendala menghubungi layanan pembayaran Mayar sementara waktu. Silakan coba kembali.',
             ], 500);
         }
     }
 
     private function completePendingTransaction(object $tx, ?User $user, ?Request $request = null, ?string $rawResponseJson = null): bool
     {
-        $update = [
-            'status' => 'completed',
-            'paid_at' => now(),
-            'updated_at' => now(),
-        ];
-        if ($rawResponseJson !== null) {
-            $update['raw_response'] = $rawResponseJson;
-        }
+        $completed = DB::transaction(function () use ($tx, $user, $rawResponseJson): bool {
+            $update = [
+                'status' => 'completed',
+                'paid_at' => now(),
+                'updated_at' => now(),
+            ];
+            if ($rawResponseJson !== null) {
+                $update['raw_response'] = $rawResponseJson;
+            }
 
-        $updated = DB::table('transactions')
-            ->where('id', $tx->id)
-            ->where('status', 'pending')
-            ->update($update);
+            $updated = DB::table('transactions')
+                ->where('id', $tx->id)
+                ->where('status', 'pending')
+                ->update($update);
 
-        if ($updated > 0 && $user) {
-            $freshTx = DB::table('transactions')->where('id', $tx->id)->first();
-            $this->billing->activatePackageForUser($user, $tx->plan_code, $freshTx);
-            $this->metaCapi->sendEvent('Purchase', $user, [
+            if ($updated > 0 && $user) {
+                $freshTx = DB::table('transactions')->where('id', $tx->id)->first();
+                $lockedUser = User::where('id', $user->id)->lockForUpdate()->first();
+                if ($lockedUser) {
+                    $this->billing->activatePackageForUser($lockedUser, $tx->plan_code, $freshTx);
+                }
+            }
+
+            return $updated > 0;
+        });
+
+        if ($completed && $user) {
+            $this->metaCapi->sendEvent('Purchase', $user->fresh() ?: $user, [
                 'content_name' => $tx->plan_name,
                 'content_ids' => [$tx->plan_code],
                 'content_type' => 'product',
@@ -523,7 +537,7 @@ class PaymentController extends Controller
             ], 'pur_' . $tx->order_id, $request, route('billing.plans'));
         }
 
-        return $updated > 0;
+        return $completed;
     }
 
     private function extractMayarId(object $tx): string
@@ -597,7 +611,7 @@ class PaymentController extends Controller
             }
             $price = (int) $plan['price'];
 
-            $redeemed = DB::transaction(function () use ($user, $planCode, $price): bool {
+            $redeemed = DB::transaction(function () use ($user, $plan, $planCode, $price): bool {
                 $affected = DB::table('users')
                     ->where('id', $user->id)
                     ->where('referral_balance', '>=', $price)
@@ -605,7 +619,25 @@ class PaymentController extends Controller
                 if ($affected < 1) {
                     return false;
                 }
-                $freshUser = User::find($user->id);
+                DB::table('transactions')->insert([
+                    'user_id' => $user->id,
+                    'order_id' => 'REF-' . date('ymdHi') . '-' . strtoupper(Str::random(5)),
+                    'plan_code' => $plan['code'],
+                    'plan_name' => $plan['name'] . ' (Tukar Komisi Referral)',
+                    'amount' => 0,
+                    'quota_granted' => (int) ($plan['quota_projects'] ?? 0),
+                    'duration_days' => (int) ($plan['duration_days'] ?? 30),
+                    'is_unlimited' => !empty($plan['is_unlimited']),
+                    'payment_method' => 'referral_redeem',
+                    'payment_number' => '',
+                    'checkout_url' => '',
+                    'status' => 'completed',
+                    'paid_at' => now(),
+                    'raw_response' => json_encode(['redeemed_referral_balance' => $price], JSON_UNESCAPED_UNICODE),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $freshUser = User::where('id', $user->id)->lockForUpdate()->first();
                 if ($freshUser) {
                     $this->billing->activatePackageForUser($freshUser, $planCode, null);
                 }

@@ -19,8 +19,10 @@ class AuthController extends Controller
     ) {
     }
 
-    public function loginForm()
+    public function loginForm(Request $request)
     {
+        $this->capturePendingOnboardingParams($request);
+
         return view('auth.login');
     }
 
@@ -155,6 +157,9 @@ class AuthController extends Controller
         }
 
         $redirectUri = config('services.google.redirect') ?: (env('GOOGLE_REDIRECT_URI') ?: route('auth.google.callback'));
+        $state = Str::random(40);
+        session(['google_oauth_state' => $state]);
+
         $url = 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query([
             'client_id' => $clientId,
             'redirect_uri' => $redirectUri,
@@ -162,6 +167,7 @@ class AuthController extends Controller
             'scope' => 'openid profile email',
             'access_type' => 'offline',
             'prompt' => 'select_account',
+            'state' => $state,
         ]);
 
         return redirect()->away($url);
@@ -170,6 +176,12 @@ class AuthController extends Controller
     public function handleGoogleCallback(Request $request)
     {
         $this->billing->ensureSchema();
+        $expectedState = (string) session()->pull('google_oauth_state', '');
+        $incomingState = (string) $request->input('state', '');
+        if ($expectedState !== '' && ($incomingState === '' || !hash_equals($expectedState, $incomingState))) {
+            return redirect()->route('login')->withErrors(['email' => 'Sesi otorisasi Google tidak valid atau telah kedaluwarsa. Silakan coba lagi.']);
+        }
+
         $code = $request->input('code');
         if (empty($code)) {
             return redirect()->route('login')->withErrors(['email' => 'Gagal mendapatkan otorisasi dari Google.']);
@@ -200,10 +212,11 @@ class AuthController extends Controller
 
             $userProfile = Http::withToken($accessToken)->get('https://www.googleapis.com/oauth2/v3/userinfo')->json();
             $email = strtolower(trim((string) ($userProfile['email'] ?? '')));
+            $emailVerified = $userProfile['email_verified'] ?? true;
             $name = trim((string) ($userProfile['name'] ?? 'Mahasiswa'));
 
-            if ($email === '') {
-                return redirect()->route('login')->withErrors(['email' => 'Email Google tidak ditemukan.']);
+            if ($email === '' || $emailVerified === false || $emailVerified === 'false') {
+                return redirect()->route('login')->withErrors(['email' => 'Email Google tidak ditemukan atau belum terverifikasi.']);
             }
 
             if ($this->billing->isDisposableEmail($email)) {
@@ -238,6 +251,8 @@ class AuthController extends Controller
                     $user->canonical_email = $canonical;
                 }
                 if (empty($user->email_verified_at)) {
+                    // Cegah pre-account takeover: putuskan kata sandi pendaftar awal yang belum pernah verifikasi email
+                    $user->password = Hash::make(Str::random(32));
                     $user->email_verified_at = now();
                 }
                 $user->save();
@@ -264,7 +279,8 @@ class AuthController extends Controller
             }
             return $redirect;
         } catch (\Throwable $e) {
-            return redirect()->route('login')->withErrors(['email' => 'Gagal login via Google: ' . $e->getMessage()]);
+            \Illuminate\Support\Facades\Log::warning('Google OAuth callback error: ' . $e->getMessage());
+            return redirect()->route('login')->withErrors(['email' => 'Gagal masuk melalui Google sementara waktu. Silakan coba lagi atau gunakan email & kata sandi.']);
         }
     }
 

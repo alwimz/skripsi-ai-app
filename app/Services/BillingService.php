@@ -15,6 +15,8 @@ use Throwable;
 class BillingService
 {
     private static bool $schemaChecked = false;
+    private static ?array $cachedSoldCounts = null;
+    private static int $cachedSoldCountsAt = 0;
 
     /**
      * Daftar resmi paket SkripsiLab AI (berbasis kuota naskah & durasi unlimited, tanpa sistem kredit).
@@ -24,13 +26,20 @@ class BillingService
         $soldCounts = [];
         try {
             $this->ensureSchema();
-            $rows = DB::table('transactions')
-                ->select('plan_code', DB::raw('COUNT(*) as total'))
-                ->where('status', 'completed')
-                ->groupBy('plan_code')
-                ->get();
-            foreach ($rows as $r) {
-                $soldCounts[$r->plan_code] = (int) $r->total;
+            $nowTs = time();
+            if (self::$cachedSoldCounts !== null && ($nowTs - self::$cachedSoldCountsAt) < 60 && !app()->runningUnitTests()) {
+                $soldCounts = self::$cachedSoldCounts;
+            } else {
+                $rows = DB::table('transactions')
+                    ->select('plan_code', DB::raw('COUNT(*) as total'))
+                    ->where('status', 'completed')
+                    ->groupBy('plan_code')
+                    ->get();
+                foreach ($rows as $r) {
+                    $soldCounts[$r->plan_code] = (int) $r->total;
+                }
+                self::$cachedSoldCounts = $soldCounts;
+                self::$cachedSoldCountsAt = $nowTs;
             }
         } catch (Throwable $e) {
         }
@@ -53,10 +62,10 @@ class BillingService
             'Unduh Word & PDF (Unlimited)',
             'Lab Revisi & Sitasi DOI (Unlimited)',
             'Cari Ide Judul & Jurnal (Unlimited)',
-            'Parafrase Bab 1–5 (2x kuota)',
+            'Olah Data SPSS & Bab IV (5x kuota)',
+            'Parafrase & Cek Plagiasi (3x kuota)',
             'Generate PPT Sidang (2x kuota)',
             'Simulasi Sidang AI (2x kuota)',
-            'Olah Data SPSS & Bab IV (2x kuota)',
             'Dosen AI & 10 Tools (Unlimited)',
         ];
 
@@ -65,10 +74,10 @@ class BillingService
             'Unduh Word & PDF (Unlimited)',
             'Lab Revisi & Sitasi DOI (Unlimited)',
             'Cari Ide Judul & Jurnal (Unlimited)',
-            'Parafrase Bab 1–5 (5x kuota)',
+            'Olah Data SPSS & Bab IV (10x kuota)',
+            'Parafrase & Cek Plagiasi (6x kuota)',
             'Generate PPT Sidang (5x kuota)',
             'Simulasi Sidang AI (5x kuota)',
-            'Olah Data SPSS & Bab IV (5x kuota)',
             'Dosen AI & 10 Tools (Unlimited)',
         ];
 
@@ -489,10 +498,19 @@ class BillingService
         $owner = User::where('referral_code', $code)->first();
         if (!$owner && preg_match('/^SKRIPSI-([A-F0-9]{6})$/', $code, $m)) {
             $hashPrefix = $m[1];
-            $owner = User::select('id', 'name', 'email', 'referral_code')->get()->first(function ($u) use ($hashPrefix) {
-                $expected = strtoupper(substr(md5(($u->id ?? '1') . ($u->email ?? 'user')), 0, 6));
-                return $expected === $hashPrefix;
-            });
+            User::select('id', 'name', 'email', 'referral_code')
+                ->whereNull('referral_code')
+                ->orWhere('referral_code', '')
+                ->chunkById(250, function ($chunk) use ($hashPrefix, &$owner) {
+                    foreach ($chunk as $u) {
+                        $expected = strtoupper(substr(md5(($u->id ?? '1') . ($u->email ?? 'user')), 0, 6));
+                        if ($expected === $hashPrefix) {
+                            $owner = $u;
+                            return false;
+                        }
+                    }
+                    return true;
+                });
             if ($owner) {
                 try {
                     $owner->referral_code = $code;
@@ -925,6 +943,7 @@ class BillingService
         'paraphrase',
         'stats_analyze',
         'stats_interpret',
+        'stats_instrument',
     ];
 
     public const METERED_TOOLS = [
@@ -933,6 +952,7 @@ class BillingService
         'defense',
         'stats_analyze',
         'stats_interpret',
+        'stats_instrument',
         'plagiarism',
     ];
 
@@ -1299,86 +1319,106 @@ class BillingService
     public function activatePackageForUser(User $user, string $planCode, ?object $transaction = null): void
     {
         $this->ensureSchema();
+        self::$cachedSoldCounts = null;
         $plan = $this->getPlan($planCode);
         if (!$plan || $planCode === 'free') {
             return;
         }
 
-        $now = Carbon::now();
-        $days = (int) ($plan['duration_days'] ?? 30);
-        $currentExp = !empty($user->plan_expires_at) ? Carbon::parse($user->plan_expires_at) : null;
-        $hasActivePrevious = $currentExp && $currentExp->isFuture();
-        $baseExp = $hasActivePrevious ? $currentExp : $now;
-        $newExp = $baseExp->copy()->addDays($days);
-
-        // Bersihkan sisa kuota lama yang sudah hangus agar tidak hidup kembali saat membeli paket baru
-        if (!$hasActivePrevious) {
-            $user->project_quota_limit = (int) ($user->project_quota_used ?? 0);
-            $user->paid_tool_limits = null;
-            $user->paid_tool_used = null;
-        }
-
-        if (!empty($plan['is_unlimited'])) {
-            $user->plan_code = $planCode;
-            $user->plan_expires_at = $newExp;
-        } else {
-            if (!$this->isUnlimitedActive($user)) {
-                $user->plan_code = $planCode;
+        DB::transaction(function () use ($user, $plan, $planCode, $transaction): void {
+            $lockedUser = User::where('id', $user->id)->lockForUpdate()->first();
+            if (!$lockedUser) {
+                return;
             }
-            $user->project_quota_limit = (int) ($user->project_quota_limit ?? 0) + (int) ($plan['quota_projects'] ?? 1);
-            $user->plan_expires_at = $newExp;
 
-            // Berikan kuota fitur AI (Starter = 2x, Hemat = 5x) + akumulasi sisa yang masih aktif
-            $addToolQuota = (int) ($plan['tool_quota'] ?? 2);
-            $prevStatus = $hasActivePrevious ? $this->getPaidToolStatus($user) : [];
-            $newLimits = [];
-            $newUsed = [];
-            foreach (self::METERED_TOOLS as $tKey) {
-                $carryOver = $hasActivePrevious ? (int) ($prevStatus[$tKey]['remaining'] ?? 0) : 0;
-                $newLimits[$tKey] = $carryOver + $addToolQuota;
-                $newUsed[$tKey] = 0;
+            $now = Carbon::now();
+            $days = (int) ($plan['duration_days'] ?? 30);
+            $currentExp = !empty($lockedUser->plan_expires_at) ? Carbon::parse($lockedUser->plan_expires_at) : null;
+            $hasActivePrevious = $currentExp && $currentExp->isFuture();
+            $baseExp = $hasActivePrevious ? $currentExp : $now;
+            $newExp = $baseExp->copy()->addDays($days);
+
+            // Bersihkan sisa kuota lama yang sudah hangus agar tidak hidup kembali saat membeli paket baru
+            if (!$hasActivePrevious) {
+                $lockedUser->project_quota_limit = (int) ($lockedUser->project_quota_used ?? 0);
+                $lockedUser->paid_tool_limits = null;
+                $lockedUser->paid_tool_used = null;
             }
-            $user->paid_tool_limits = json_encode($newLimits);
-            $user->paid_tool_used = json_encode($newUsed);
-        }
-        $user->save();
 
-        // Khusus paket kuota: otomatis buka 1 naskah Free yang sudah terlanjur dibuat memakai slot kuota yang baru dibeli
-        if (empty($plan['is_unlimited'])) {
-            $lockedProj = Project::where('user_id', $user->id)
-                ->where(function ($q) {
-                    $q->where('is_full_unlocked', false)->orWhereNull('is_full_unlocked');
-                })
-                ->orderBy('updated_at', 'desc')
-                ->first();
-            if ($lockedProj) {
-                $this->tryUnlockProjectWithPaidQuota($user, $lockedProj);
+            if (!empty($plan['is_unlimited'])) {
+                $lockedUser->plan_code = $planCode;
+                $lockedUser->plan_expires_at = $newExp;
+            } else {
+                if (!$this->isUnlimitedActive($lockedUser)) {
+                    $lockedUser->plan_code = $planCode;
+                }
+                $lockedUser->project_quota_limit = (int) ($lockedUser->project_quota_limit ?? 0) + (int) ($plan['quota_projects'] ?? 1);
+                $lockedUser->plan_expires_at = $newExp;
+
+                // Berikan kuota fitur AI yang cukup untuk 1 siklus penuh penelitian kuantitatif/kualitatif (PPT/Sidang tetap 2x di Starter & 5x di Hemat)
+                $baseToolQuota = (int) ($plan['tool_quota'] ?? 2);
+                $perToolGrant = [
+                    'ppt' => $baseToolQuota,
+                    'defense' => $baseToolQuota,
+                    'paraphrase' => $planCode === 'hemat' ? 6 : max(3, $baseToolQuota),
+                    'plagiarism' => $planCode === 'hemat' ? 6 : max(3, $baseToolQuota),
+                    'stats_analyze' => $planCode === 'hemat' ? 10 : max(5, $baseToolQuota),
+                    'stats_interpret' => $planCode === 'hemat' ? 10 : max(5, $baseToolQuota),
+                    'stats_instrument' => $planCode === 'hemat' ? 6 : max(3, $baseToolQuota),
+                ];
+                $prevStatus = $hasActivePrevious ? $this->getPaidToolStatus($lockedUser) : [];
+                $newLimits = [];
+                $newUsed = [];
+                foreach (self::METERED_TOOLS as $tKey) {
+                    $carryOver = $hasActivePrevious ? (int) ($prevStatus[$tKey]['remaining'] ?? 0) : 0;
+                    $grant = $perToolGrant[$tKey] ?? $baseToolQuota;
+                    $newLimits[$tKey] = $carryOver + $grant;
+                    $newUsed[$tKey] = 0;
+                }
+                $lockedUser->paid_tool_limits = json_encode($newLimits);
+                $lockedUser->paid_tool_used = json_encode($newUsed);
             }
-        }
+            $lockedUser->save();
 
-        // Catat komisi referral 10% jika user didaftarkan melalui referral dan punya transaksi valid
-        if ($transaction && !empty($user->referred_by_user_id) && (int) $user->referred_by_user_id !== (int) $user->id) {
-            $alreadyRecorded = DB::table('referral_commissions')
-                ->where('transaction_id', $transaction->id)
-                ->exists();
-            if (!$alreadyRecorded) {
-                $commissionAmount = (int) floor(((int) $transaction->amount) * 0.10);
-                if ($commissionAmount > 0) {
-                    DB::table('referral_commissions')->insert([
-                        'referrer_id' => $user->referred_by_user_id,
-                        'referred_user_id' => $user->id,
-                        'transaction_id' => $transaction->id,
-                        'plan_code' => $planCode,
-                        'transaction_amount' => (int) $transaction->amount,
-                        'commission_amount' => $commissionAmount,
-                        'status' => 'approved',
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                    User::where('id', $user->referred_by_user_id)->increment('referral_balance', $commissionAmount);
+            // Khusus paket kuota: otomatis buka 1 naskah Free yang sudah terlanjur dibuat memakai slot kuota yang baru dibeli
+            if (empty($plan['is_unlimited'])) {
+                $lockedProj = Project::where('user_id', $lockedUser->id)
+                    ->where(function ($q) {
+                        $q->where('is_full_unlocked', false)->orWhereNull('is_full_unlocked');
+                    })
+                    ->orderBy('updated_at', 'desc')
+                    ->first();
+                if ($lockedProj) {
+                    $this->tryUnlockProjectWithPaidQuota($lockedUser, $lockedProj);
                 }
             }
-        }
+
+            // Catat komisi referral 10% jika user didaftarkan melalui referral dan punya transaksi valid
+            if ($transaction && !empty($lockedUser->referred_by_user_id) && (int) $lockedUser->referred_by_user_id !== (int) $lockedUser->id) {
+                $alreadyRecorded = DB::table('referral_commissions')
+                    ->where('transaction_id', $transaction->id)
+                    ->exists();
+                if (!$alreadyRecorded) {
+                    $commissionAmount = (int) floor(((int) $transaction->amount) * 0.10);
+                    if ($commissionAmount > 0) {
+                        DB::table('referral_commissions')->insert([
+                            'referrer_id' => $lockedUser->referred_by_user_id,
+                            'referred_user_id' => $lockedUser->id,
+                            'transaction_id' => $transaction->id,
+                            'plan_code' => $planCode,
+                            'transaction_amount' => (int) $transaction->amount,
+                            'commission_amount' => $commissionAmount,
+                            'status' => 'approved',
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                        User::where('id', $lockedUser->referred_by_user_id)->increment('referral_balance', $commissionAmount);
+                    }
+                }
+            }
+
+            $user->refresh();
+        });
     }
 
     public function isMayarPaidStatus(mixed $status): bool
@@ -1411,7 +1451,7 @@ class BillingService
                 $rawStatus = $data['status'] ?? ($json['status'] ?? '');
                 $isPaid = $this->isMayarPaidStatus($rawStatus);
 
-                $amountOk = true;
+                $amountOk = $expectedAmount <= 0;
                 if ($expectedAmount > 0 && isset($data['amount']) && is_numeric($data['amount'])) {
                     $amountOk = (int) $data['amount'] >= $expectedAmount;
                 }
@@ -1453,9 +1493,12 @@ class BillingService
 
             if ($res->successful()) {
                 $json = $res->json();
-                $txStatus = strtolower((string) ($json['transaction']['status'] ?? ($json['status'] ?? '')));
+                $txNode = is_array($json['transaction'] ?? null) ? $json['transaction'] : (is_array($json) ? $json : []);
+                $txStatus = strtolower((string) ($txNode['status'] ?? ($json['status'] ?? '')));
+                $amountMatch = !isset($txNode['amount']) || !is_numeric($txNode['amount']) || (int) $txNode['amount'] >= $amount;
+                $orderMatch = !isset($txNode['order_id']) || trim((string) $txNode['order_id']) === '' || trim((string) $txNode['order_id']) === $orderId;
                 return [
-                    'verified' => $txStatus === 'completed',
+                    'verified' => $txStatus === 'completed' && $amountMatch && $orderMatch,
                     'status' => $txStatus,
                     'data' => $json,
                 ];

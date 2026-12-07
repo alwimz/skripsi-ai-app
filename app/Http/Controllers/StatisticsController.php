@@ -249,6 +249,7 @@ class StatisticsController extends Controller
             'scale_type' => 'nullable|string|max:80',
         ]);
         $user = Auth::user();
+        $toolReserved = false;
         if ($user) {
             $access = $this->billing->reserveToolAccess($user, 'stats_instrument', 'Generator Kuesioner & Instrumen');
             if (!$access['allowed']) {
@@ -258,6 +259,7 @@ class StatisticsController extends Controller
                     'message' => $access['message'],
                 ], 402);
             }
+            $toolReserved = !empty($access['reserved']);
         }
 
         $mode = (string) $request->input('mode');
@@ -322,6 +324,9 @@ class StatisticsController extends Controller
         }
 
         if (!is_array($parsed)) {
+            if ($user && $toolReserved) {
+                $this->billing->releaseToolReservation($user, 'stats_instrument');
+            }
             $parsed = $this->buildFallbackInstrument($mode, $topic, $major, $variables, $itemsPerVar, $scaleType);
         }
 

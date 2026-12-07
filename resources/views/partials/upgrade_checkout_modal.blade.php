@@ -344,7 +344,7 @@
                 </li>
                 <li>
                     <span class="sl-sparkle">✦</span>
-                    <span>Aktivasi paket cepat &amp; dibantu langsung oleh <strong>Admin</strong></span>
+                    <span>Aktivasi <strong>otomatis instan 24 jam</strong> via QRIS &amp; E-Wallet</span>
                 </li>
                 <li>
                     <span class="sl-sparkle">✦</span>

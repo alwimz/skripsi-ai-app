@@ -5,6 +5,9 @@
 
     RewriteEngine On
 
+    # Block direct HTTP access to hidden dotfiles (except .well-known for ACME/SSL)
+    RewriteRule ^(?!\.well-known/)(?:.*/)?\. - [F,L]
+
     # Canonical Redirect: www -> non-www HTTPS & HTTP -> HTTPS (cPanel/LiteSpeed safe)
     RewriteCond %{HTTP_HOST} ^www\.skripsilabai\.com$ [NC]
     RewriteRule ^(.*)$ https://skripsilabai.com/$1 [L,R=301]

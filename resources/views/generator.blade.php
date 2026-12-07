@@ -1988,23 +1988,63 @@
                         </div>
                         <div>
                             <label
-                                style="display: block; font-size: 9.5px; color: var(--text-secondary); margin-bottom: 2px;">Margin
-                                K-A-K-B (cm)</label>
-                            <div style="display: flex; gap: 2px;">
-                                <input type="number" id="m-left" value="4" min="2" max="5"
-                                    style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
-                                    title="Kiri (cm)" onchange="updateMargins()">
-                                <input type="number" id="m-top" value="4" min="2" max="5"
-                                    style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
-                                    title="Atas (cm)" onchange="updateMargins()">
-                                <input type="number" id="m-right" value="3" min="2" max="5"
-                                    style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
-                                    title="Kanan (cm)" onchange="updateMargins()">
-                                <input type="number" id="m-bottom" value="3" min="2" max="5"
-                                    style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
-                                    title="Bawah (cm)" onchange="updateMargins()">
-                            </div>
+                                style="display: block; font-size: 9.5px; color: var(--text-secondary); margin-bottom: 2px;">Spasi
+                                Baris</label>
+                            <select id="doc-spacing-select" onchange="updateDocLayoutSettings()"
+                                style="width: 100%; font-size: 10.5px; padding: 3px 4px; border: 1px solid var(--border-strong); border-radius: 5px; background: #fff;">
+                                <option value="1.5" {{ (($meta['doc_format']['line_spacing'] ?? '1.5') == '1.5') ? 'selected' : '' }}>1,5 Spasi</option>
+                                <option value="2.0" {{ (($meta['doc_format']['line_spacing'] ?? '1.5') == '2.0') ? 'selected' : '' }}>2,0 Spasi (Ganda)</option>
+                                <option value="1.15" {{ (($meta['doc_format']['line_spacing'] ?? '1.5') == '1.15') ? 'selected' : '' }}>1,15 Spasi</option>
+                            </select>
                         </div>
+                    </div>
+                    <div style="margin-bottom: 6px;">
+                        <label
+                            style="display: block; font-size: 9.5px; color: var(--text-secondary); margin-bottom: 2px;">Margin
+                            Kiri - Atas - Kanan - Bawah (cm)</label>
+                        <div style="display: flex; gap: 3px;">
+                            <input type="number" id="m-left" value="4" min="2" max="5"
+                                style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
+                                title="Kiri (cm)" onchange="updateMargins()">
+                            <input type="number" id="m-top" value="4" min="2" max="5"
+                                style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
+                                title="Atas (cm)" onchange="updateMargins()">
+                            <input type="number" id="m-right" value="3" min="2" max="5"
+                                style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
+                                title="Kanan (cm)" onchange="updateMargins()">
+                            <input type="number" id="m-bottom" value="3" min="2" max="5"
+                                style="width: 25%; font-size: 10.5px; padding: 2px 1px; text-align: center; border: 1px solid var(--border-strong); border-radius: 4px;"
+                                title="Bawah (cm)" onchange="updateMargins()">
+                        </div>
+                    </div>
+                    @php
+                        $initPgPos = $meta['doc_format']['page_num_position'] ?? ($meta['posisi_nomor_halaman'] ?? 'bawah_tengah');
+                        $initPgFmt = $meta['doc_format']['page_num_format'] ?? ($meta['format_nomor_halaman'] ?? 'romawi_kecil_arab');
+                    @endphp
+                    <div style="margin-bottom: 6px;">
+                        <label
+                            style="display: block; font-size: 9.5px; color: var(--text-secondary); margin-bottom: 2px;">Posisi
+                            Nomor Halaman</label>
+                        <select id="doc-pagenum-pos-select" onchange="updateDocLayoutSettings()"
+                            style="width: 100%; font-size: 10.2px; padding: 3px 4px; border: 1px solid var(--border-strong); border-radius: 5px; background: #fff;">
+                            <option value="bawah_tengah" {{ $initPgPos === 'bawah_tengah' ? 'selected' : '' }}>Bawah Tengah — Semua Halaman (Sulsel / Umum)</option>
+                            <option value="awal_bawah_lanjutan_kanan_atas" {{ $initPgPos === 'awal_bawah_lanjutan_kanan_atas' ? 'selected' : '' }}>Awal Bab Bawah Tengah, Lanjutan Kanan Atas</option>
+                            <option value="bawah_kanan" {{ $initPgPos === 'bawah_kanan' ? 'selected' : '' }}>Bawah Kanan — Semua Halaman</option>
+                            <option value="kanan_atas" {{ $initPgPos === 'kanan_atas' ? 'selected' : '' }}>Kanan Atas — Semua Halaman Bab</option>
+                            <option value="awal_tanpa_lanjutan_bawah_tengah" {{ $initPgPos === 'awal_tanpa_lanjutan_bawah_tengah' ? 'selected' : '' }}>Awal Bab Tanpa Nomor, Lanjutan Bawah Tengah</option>
+                            <option value="awal_tanpa_lanjutan_kanan_atas" {{ $initPgPos === 'awal_tanpa_lanjutan_kanan_atas' ? 'selected' : '' }}>Awal Bab Tanpa Nomor, Lanjutan Kanan Atas</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 6px;">
+                        <label
+                            style="display: block; font-size: 9.5px; color: var(--text-secondary); margin-bottom: 2px;">Format
+                            Angka Halaman</label>
+                        <select id="doc-pagenum-fmt-select" onchange="updateDocLayoutSettings()"
+                            style="width: 100%; font-size: 10.2px; padding: 3px 4px; border: 1px solid var(--border-strong); border-radius: 5px; background: #fff;">
+                            <option value="romawi_kecil_arab" {{ $initPgFmt === 'romawi_kecil_arab' ? 'selected' : '' }}>Depan ii, iii · Bab 1, 2, 3</option>
+                            <option value="romawi_besar_arab" {{ $initPgFmt === 'romawi_besar_arab' ? 'selected' : '' }}>Depan II, III · Bab 1, 2, 3</option>
+                            <option value="arab_semua" {{ $initPgFmt === 'arab_semua' ? 'selected' : '' }}>Angka Arab Semua Halaman (1, 2, 3)</option>
+                        </select>
                     </div>
 
                     <div>
@@ -2143,6 +2183,9 @@
         <input type="hidden" name="logo_base64" value="{{ $meta['logo_base64'] ?? '' }}">
         <input type="hidden" name="jenis_dokumen" value="{{ $isProposal ? 'PROPOSAL SKRIPSI' : 'SKRIPSI' }}">
         <input type="hidden" name="font_family" value="times">
+        <input type="hidden" name="line_spacing" value="{{ $meta['doc_format']['line_spacing'] ?? '1.5' }}">
+        <input type="hidden" name="page_num_position" value="{{ $meta['doc_format']['page_num_position'] ?? ($meta['posisi_nomor_halaman'] ?? 'bawah_tengah') }}">
+        <input type="hidden" name="page_num_format" value="{{ $meta['doc_format']['page_num_format'] ?? ($meta['format_nomor_halaman'] ?? 'romawi_kecil_arab') }}">
         <input type="hidden" name="margin_top" value="4">
         <input type="hidden" name="margin_left" value="4">
         <input type="hidden" name="margin_bottom" value="3">
@@ -2614,7 +2657,27 @@
             document.getElementById('progress-fill').style.width = `${pct}%`;
         }
 
-        function selectChapterView(viewKey, options = {}) {
+        let autosaveTimer = null;
+        function scheduleEditorAutosave() {
+            if (autosaveTimer) clearTimeout(autosaveTimer);
+            autosaveTimer = setTimeout(() => {
+                if (isDirty && !isGenerating && activeView !== 'revisi' && activeView !== 'lampiran') {
+                    saveActiveEdit({ silentAutosave: true });
+                }
+            }, 3800);
+        }
+
+        window.addEventListener('beforeunload', (e) => {
+            if (isDirty && !isGenerating) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        async function selectChapterView(viewKey, options = {}) {
+            if (isDirty && !isGenerating && !options.skipAutosave && activeView !== viewKey && activeView !== 'revisi' && activeView !== 'lampiran') {
+                await saveActiveEdit({ silentAutosave: true });
+            }
             activeView = viewKey;
             document.querySelectorAll('.nav-item').forEach((el) => el.classList.remove('active'));
             const navEl = document.getElementById(`nav-item-${viewKey}`);
@@ -2850,35 +2913,81 @@
                 .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
                 .replace(/\*(.+?)\*/g, '<em>$1</em>');
 
-            // 2. Format Sitasi Akademik Menjadi Hyperlink Alami yang Dapat Diklik Langsung
-            // A. Sitasi Naratif: "Muflih dan Santosa (2023)", "Zuhdy (2024)", "Nambut et al. (2023)"
-            out = out.replace(/\b([A-Z][a-zA-ZÀ-ÿ]+(?:\s+(?:et\s+al\.?|dan\s+[A-Z][a-zA-ZÀ-ÿ]+|&amp;\s+[A-Z][a-zA-ZÀ-ÿ]+))?)\s*\(((?:19\d{2}|20\d{2})(?:[a-z])?)\)/gu, (match, author, year) => {
-                const authorClean = author.replace(/&amp;/g, '&').trim();
-                const authorLower = authorClean.toLowerCase();
-                if (['tabel', 'gambar', 'bagan', 'lampiran', 'bab', 'pasal', 'halaman', 'nomor'].includes(authorLower)) {
-                    return match;
-                }
-                const labelSafe = escapeHtml(match.replace(/&amp;/g, '&'));
-                const authorAttr = escapeHtml(authorClean);
-                const yearAttr = escapeHtml(year);
+            // 2. Format Sitasi Akademik Menjadi Hyperlink Biru yang Dapat Diklik (Mendukung Sitasi Tunggal, Multi-Sitasi ';', Naratif 'dan'/'et al.'/'dkk.', & IEEE '[1]')
+            const skipCiteWords = ['tabel', 'gambar', 'bagan', 'lampiran', 'bab', 'pasal', 'halaman', 'nomor', 'ayat', 'undang', 'peraturan', 'siklus', 'hipotesis'];
+            const citePlaceholders = [];
+            const stashCiteHtml = (htmlChunk) => {
+                const token = `@@CITE_TOKEN_${citePlaceholders.length}@@`;
+                citePlaceholders.push(htmlChunk);
+                return token;
+            };
+            const makeCiteSpan = (displayRaw, authorRaw, yearRaw) => {
+                const labelSafe = escapeHtml(displayRaw);
+                const authorAttr = escapeHtml(authorRaw);
+                const yearAttr = escapeHtml(yearRaw);
                 const cls = isTable ? 'table-cite-text' : 'academic-cite-badge cite-blue';
                 return `<span class="${cls}" data-cite="${labelSafe}" data-author="${authorAttr}" data-year="${yearAttr}" onclick="openCitationLink(this, event)" title="Klik untuk Buka Sumber atau Ganti Sitasi">${labelSafe}</span>`;
+            };
+
+            // A. Sitasi dalam Kurung Tunggal & Multi-Sitasi dipisah titik koma:
+            //    contoh: "(Haq & Rodiah, 2023)" maupun "(Nasution & Sriani, 2026; Yusra & Putri, 2026; Putra et al., 2025)"
+            out = out.replace(/\(([^()]{4,260})\)/gu, (fullMatch, inside) => {
+                if (!/(?:19|20)\d{2}/.test(inside)) {
+                    return fullMatch;
+                }
+                const decodedInside = inside.replace(/&amp;/g, '&').replace(/&#039;/g, "'");
+                const rawSegments = decodedInside.split(/\s*;\s*/);
+                const parsedSegs = [];
+                for (let si = 0; si < rawSegments.length; si++) {
+                    const seg = rawSegments[si].trim();
+                    const mSeg = seg.match(/^((?:lihat\s+|mis\.?\s+|e\.g\.,?\s+|cf\.?\s+)?)([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-\s,&\.]{1,85}?),?\s+((?:19|20)\d{2}[a-z]?(?:\s*[:,]\s*(?:hlm\.?|hal\.?|pp?\.?)?\s*\d+(?:[\-–]\d+)?)?)$/u);
+                    if (!mSeg) {
+                        return fullMatch;
+                    }
+                    const prefixTxt = mSeg[1] || '';
+                    const authClean = mSeg[2].trim().replace(/,+$/, '').trim();
+                    const firstWord = (authClean.split(/[\s,]+/)[0] || '').toLowerCase().replace(/[^a-z]/g, '');
+                    if (!firstWord || skipCiteWords.includes(firstWord)) {
+                        return fullMatch;
+                    }
+                    const yr = ((mSeg[3].match(/(?:19|20)\d{2}/) || [])[0]) || '';
+                    parsedSegs.push({ seg, prefixTxt, authClean, yr, restYear: mSeg[3] });
+                }
+                if (parsedSegs.length === 1 && !parsedSegs[0].prefixTxt) {
+                    const p0 = parsedSegs[0];
+                    return stashCiteHtml(makeCiteSpan(`(${p0.seg})`, p0.authClean, p0.yr));
+                }
+                // Multi-sitasi: warnai seluruh grup kurung menjadi biru dan buat setiap rujukan dapat diklik masing-masing!
+                const innerSpans = parsedSegs.map((p) => {
+                    const citeCore = `${p.authClean}, ${p.restYear}`;
+                    const preSafe = p.prefixTxt ? escapeHtml(p.prefixTxt) : '';
+                    return preSafe + makeCiteSpan(citeCore, p.authClean, p.yr);
+                }).join('<span class="cite-blue" style="cursor:default;">; </span>');
+                return stashCiteHtml(`<span class="cite-blue" style="cursor:default;">(</span>${innerSpans}<span class="cite-blue" style="cursor:default;">)</span>`);
             });
 
-            // B. Sitasi dalam Kurung: "(Muflih & Santosa, 2023)", "(Nambut et al., 2023)", "(Zuhdy, 2024)"
-            out = out.replace(/\(([A-Z][a-zA-ZÀ-ÿ\s\.\-&;]+(?:et\s+al\.?)?),?\s*((?:19\d{2}|20\d{2})(?:[a-z])?(?::\s*\d+|,?\s*(?:hlm|hal|p)\.?\s*\d+)?)\)/gu, (match, author, yearInfo) => {
-                const authorClean = author.replace(/&amp;/g, '&').trim();
-                const authorLower = authorClean.toLowerCase();
-                if (['tabel', 'gambar', 'bagan', 'lampiran', 'bab', 'pasal', 'halaman', 'nomor'].includes(authorLower)) {
+            // B. Sitasi Naratif: "Muflih dan Santosa (2023)", "Nasution & Sriani (2026)", "Manning, Raghavan, dan Schütze (2008)", "Anggraini et al. (2025)", "Fitroh dkk. (2026)"
+            out = out.replace(/\b([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+(?:\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+){0,2}(?:\s+(?:et\s+al\.?|dkk\.?)|(?:,\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+){0,3},?\s+(?:dan|and|&amp;)\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+(?:\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+){0,2})?)\s*\(((?:19|20)\d{2}[a-z]?(?:\s*[:,]\s*(?:hlm\.?|hal\.?|pp?\.?)?\s*\d+(?:[\-–]\d+)?)?)\)/gu, (match, author, yearPart) => {
+                const authorClean = author.replace(/&amp;/g, '&').replace(/&#039;/g, "'").trim();
+                const firstWord = (authorClean.split(/[\s,]+/)[0] || '').toLowerCase().replace(/[^a-z]/g, '');
+                if (!firstWord || skipCiteWords.includes(firstWord)) {
                     return match;
                 }
-                const year = (yearInfo.match(/\b(19\d{2}|20\d{2})\b/) || [])[1] || '';
-                const labelSafe = escapeHtml(match.replace(/&amp;/g, '&'));
-                const authorAttr = escapeHtml(authorClean);
-                const yearAttr = escapeHtml(year);
-                const cls = isTable ? 'table-cite-text' : 'academic-cite-badge cite-blue';
-                return `<span class="${cls}" data-cite="${labelSafe}" data-author="${authorAttr}" data-year="${yearAttr}" onclick="openCitationLink(this, event)" title="Klik untuk Buka Sumber atau Ganti Sitasi">${labelSafe}</span>`;
+                const year = ((yearPart.match(/(?:19|20)\d{2}/) || [])[0]) || '';
+                const cleanFull = match.replace(/&amp;/g, '&').replace(/&#039;/g, "'");
+                return stashCiteHtml(makeCiteSpan(cleanFull, authorClean, year));
             });
+
+            // C. Sitasi Numerik IEEE: "[1]", "[1, 2]", "[2]-[4]"
+            out = out.replace(/\[(\d{1,2}(?:\s*[,\-–]\s*\d{1,2})*)\]/g, (match, grp) => {
+                const firstNum = ((grp.match(/\d{1,2}/) || [])[0]) || '';
+                if (!firstNum || Number(firstNum) < 1 || Number(firstNum) > 60) return match;
+                return stashCiteHtml(makeCiteSpan(match, `[${firstNum}]`, ''));
+            });
+
+            if (citePlaceholders.length > 0) {
+                out = out.replace(/@@CITE_TOKEN_(\d+)@@/g, (_, idx) => citePlaceholders[Number(idx)] || '');
+            }
 
             return out;
         }
@@ -3686,7 +3795,9 @@
                 tableRawLines = [];
             };
 
-            const isBab2Context = /BAB\s+II\b|TINJAUAN\s+PUSTAKA|2\.1\s+Landasan\s+Teori|Kerangka\s+(?:Berpikir|Pemikiran)/i.test(mdText);
+            const hasBab3Heading = /^\s*(?:#+\s*)?(?:BAB\s+III\b|METODOLOGI\s+PENELITIAN\b|METODE\s+PENELITIAN\b|3\.1\b)/im.test(mdText);
+            const hasBab2Heading = /^\s*(?:#+\s*)?(?:BAB\s+II\b|TINJAUAN\s+PUSTAKA\b|KAJIAN\s+PUSTAKA\b|2\.1\b)/im.test(mdText);
+            const isBab2Context = hasBab2Heading && !hasBab3Heading;
 
             lines.forEach((raw) => {
                 const line = raw.trim();
@@ -3696,7 +3807,10 @@
                     flushLists();
                     flushTable();
                     if (inCode) {
-                        const isFrameworkHint = isBab2Context || /2\.1\b|kerangka/i.test(pendingFigureCaption || '');
+                        const capStr = pendingFigureCaption || '';
+                        const isExplicitFlowchartCap = /\b[34]\.\d+\b|flowchart|diagram\s+alur|bagan\s+alur|prosedur\s+(?:penelitian|pengembangan|kerja|eksperimen)|tahapan\s+penelitian/i.test(capStr);
+                        const isExplicitFrameworkCap = /\b2\.\d+\b|kerangka\s+(?:berpikir|pemikiran|konseptual|teori)/i.test(capStr);
+                        const isFrameworkHint = isExplicitFlowchartCap ? false : (isExplicitFrameworkCap || isBab2Context);
                         const figCap = pendingFigureCaption
                             ? `<p class="academic-caption" style="text-indent:0; font-weight:700; text-align:center; margin:6pt 0 14pt; font-size:11pt; color:#000000;">${pendingFigureCaption}</p>`
                             : '';
@@ -3829,8 +3943,14 @@
             if (label) label.textContent = `${curScale}%`;
         }
 
-        function classifyFlowchartNodeJs(nodeText, idx, total, isFramework, decisionIdx) {
+        const IS_ANSI_FLOWCHART_PRODI = @json(\App\Http\Controllers\GeneratorController::isEngineeringOrItFlowchartDomain((string) ($project->prodi ?? ''), (string) ($project->judul ?? ''), (string) ($project->metode_penelitian ?? '')));
+
+        function classifyFlowchartNodeJs(nodeText, idx, total, isFramework, decisionIdx, useAnsiSymbols = IS_ANSI_FLOWCHART_PRODI) {
             if (isFramework) return 'framework';
+            if (!useAnsiSymbols) {
+                if (decisionIdx >= 0 && idx === decisionIdx) return 'decision';
+                return 'academic_box';
+            }
             const lower = String(nodeText || '').trim().toLowerCase();
             if (idx === 0 || idx === total - 1 || /^(mulai|start|selesai|end|finish)$/i.test(lower)) {
                 return 'terminator';
@@ -3838,10 +3958,11 @@
             if (decisionIdx >= 0 && idx === decisionIdx) {
                 return 'decision';
             }
-            if (/dataset|pengumpulan|input|output|korpus|kuesioner|angket|wawancara|observasi|scraping|crawling|dokumentasi|penyusunan\s+laporan|laporan\s+hasil/i.test(lower)) {
+            if (!/penyusunan\s+laporan|laporan\s+hasil|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i.test(lower)
+                && /dataset|pengumpulan\s+data|input|output|korpus|akuisisi\s+data|scraping|crawling/i.test(lower)) {
                 return 'io';
             }
-            if (/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|uji\s+coba|uji\s+validitas|uji\s+reliabilitas|uji\s+prasyarat|uji\s+asumsi|triangulasi|perancangan\s+sistem|tokeniz|stemming/i.test(lower)) {
+            if (/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|perancangan\s+sistem|tokeniz|stemming/i.test(lower)) {
                 return 'subprocess';
             }
             return 'process';
@@ -3876,15 +3997,26 @@
             return lines;
         }
 
-        function buildAcademicFlowchartSvgJs(nodes, isFramework = false) {
+        function buildAcademicFlowchartSvgJs(rawNodesInput, isFramework = false) {
+            const useAnsiSymbols = Boolean(IS_ANSI_FLOWCHART_PRODI);
+            let nodes = Array.isArray(rawNodesInput) ? rawNodesInput.map(n => String(n || '').trim()).filter(Boolean) : [];
+            if (!isFramework && !useAnsiSymbols) {
+                while (nodes.length > 3 && /^(mulai|start)$/i.test(nodes[0])) nodes.shift();
+                while (nodes.length > 3 && /^(selesai|end|finish)$/i.test(nodes[nodes.length - 1])) nodes.pop();
+            }
             const total = nodes.length;
             if (!total) return { svg: '', height: 0 };
 
             let decisionIdx = -1;
             if (!isFramework && total >= 5) {
-                decisionIdx = nodes.findIndex((nt, idx) =>
-                    idx > 1 && idx < total - 1 && /evaluasi|confusion|akurasi|validasi|memenuhi|uji\s+hipotesis|kelayakan|layak|\?/i.test(nt)
-                );
+                decisionIdx = nodes.findIndex((nt, idx) => {
+                    if (idx <= 1 || idx >= total - 1) return false;
+                    const isCrossValOrHyp = /cross[\s\-]?validation|\bk-?fold\b|\b\d+-fold\b|uji\s+hipotesis|p-?value|odds\s+ratio|uji\s+regresi|uji\s+univariat|uji\s+bivariat/i.test(nt);
+                    if (!useAnsiSymbols) {
+                        return !isCrossValOrHyp && /(?:ketuntasan.*siklus|kkm.*\?|validasi\s+ahli.*layak|kelayakan\s+produk.*\?)/i.test(nt);
+                    }
+                    return /\?/.test(nt) || (!isCrossValOrHyp && /\b(pengujian.*valid|black-?box.*valid|memenuhi\s+(?:target|kriteria|standar)|kelayakan|layak)\b/i.test(nt));
+                });
             }
 
             const w = 560;
@@ -3899,10 +4031,10 @@
                     .replace(/\u2190/g, '<-')
                     .replace(/\s+/g, ' ')
                     .trim();
-                const type = classifyFlowchartNodeJs(text, idx, total, isFramework, decisionIdx);
+                const type = classifyFlowchartNodeJs(text, idx, total, isFramework, decisionIdx, useAnsiSymbols);
                 const maxChars = type === 'terminator' ? 24
                     : (type === 'decision' ? 28
-                    : (type === 'framework' ? 52
+                    : ((type === 'framework' || type === 'academic_box') ? 50
                     : ((type === 'io' || type === 'subprocess') ? 44 : 46)));
                 const lines = wrapDiagramLinesJs(text, maxChars, 4);
                 const lineCount = lines.length;
@@ -3915,9 +4047,9 @@
                 } else if (type === 'decision') {
                     boxW = 228;
                     boxH = Math.max(56, lineCount * 12 + 24);
-                } else if (type === 'framework') {
-                    boxW = 396;
-                    boxH = Math.max(36, lineCount * 13 + 14);
+                } else if (type === 'framework' || type === 'academic_box') {
+                    boxW = type === 'framework' ? 396 : 368;
+                    boxH = Math.max(35, lineCount * 13 + 14);
                 }
 
                 layouts.push({
@@ -4038,34 +4170,54 @@
                 .replace(/\[\s*(?:SIMBOL\s+DATA|DATA\s*\/\s*INPUT|SUB-PROSES|PREDEFINED\s+PROCESS|PROSES\s+SISTEM|PROSES|KEPUTUSAN|DECISION|TERMINATOR)[^\]]*\]/gi, '')
                 .replace(/\[\/\s*|\s*\/\]/g, '');
 
-            let nodes = [];
+            let rawCandidates = [];
             const matches = [...sanitizedClean.matchAll(/\[([\s\S]*?)\]/g)];
             if (matches.length >= 2) {
-                nodes = matches.map((m) => {
-                    let cn = m[1].replace(/^[+\-=_|~#\s\/]+|[+\-=_|~#\s\/]+$/g, '').trim();
-                    if (cn.startsWith('(') && cn.endsWith(')') && (cn.match(/\(/g) || []).length === 1 && (cn.match(/\)/g) || []).length === 1) {
-                        cn = cn.slice(1, -1).trim();
-                    }
-                    return cn;
-                }).filter(t => t.length >= 2 && !/^[+\-=_|~#\s{}\[\]()]+$/.test(t));
+                rawCandidates = matches.map((m) => m[1].replace(/\s+/g, ' ').replace(/^[+\-=_|~#\s\/]+|[+\-=_|~#\s\/]+$/g, '').trim());
+            } else if (/(?:↓|-->|->|=>|\n\s*[Vv]\s*\n)/.test(sanitizedClean)) {
+                rawCandidates = sanitizedClean
+                    .split(/(?:\n\s*(?:↓|-->|->|=>|[Vv])\s*\n|↓|-->|->|=>)/)
+                    .map((s) => s.replace(/\[|\]/g, ' ').replace(/\s+/g, ' ').trim());
+            } else {
+                rawCandidates = sanitizedClean.split(/\n/).map((l) => l.replace(/^[-*•\d\.\s\>Vv↓|]+/, '').replace(/[|]+$/, '').replace(/\[|\]/g, '').trim());
             }
-            if (nodes.length < 2) {
-                const rawLines = sanitizedClean.split(/\n|↓|-->|->/);
-                for (let l of rawLines) {
-                    let t = l.replace(/^[-*•\d\.\s\>Vv↓|]+/, '').replace(/[|]+$/, '').replace(/\[|\]/g, '').trim();
-                    if (t.length >= 4 && !/^[+\-=_|~#\s]+$/.test(t) && !/^\+[-+]+\+$/.test(t) && !t.toLowerCase().startsWith('gambar') && !t.toLowerCase().startsWith('bagan')) {
-                        nodes.push(t);
+
+            let nodes = [];
+            for (const cand of rawCandidates) {
+                let cn = String(cand || '').replace(/^[+\-=_|~#\s\/—]+|[+\-=_|~#\s\/—]+$/g, '').trim();
+                if (cn.startsWith('(') && cn.endsWith(')') && (cn.match(/\(/g) || []).length === 1 && (cn.match(/\)/g) || []).length === 1) {
+                    cn = cn.slice(1, -1).trim();
+                }
+                if (
+                    cn.length < 2
+                    || /^[+\-=_|~#\s{}\[\]()]+$/.test(cn)
+                    || /^\+[-+]+\+$/.test(cn)
+                    || /^(?:gambar|bagan)\s+\d+\.\d+/i.test(cn)
+                    || /^(?:simbol\s+data|data\s*\/\s*input|sub-proses|predefined\s+process|proses\s+sistem|proses|keputusan|decision|terminator)$/i.test(cn)
+                ) {
+                    continue;
+                }
+                if (nodes.length > 0) {
+                    const prev = nodes[nodes.length - 1];
+                    const isPrevTerm = /^(?:mulai|start|selesai|finish|end)$/i.test(prev);
+                    const isCurTerm = /^(?:mulai|start|selesai|finish|end)$/i.test(cn);
+                    const startsContinuation = /^(?:[a-zà-ÿ]|[),.;:%])/.test(cn);
+                    const prevHanging = /(?:,|\(|\b(?:dan|serta|atau|dengan|pada|untuk|dalam|terhadap|yang|ke|dari|melalui|secara|sebagai))$/i.test(prev)
+                        || ((prev.match(/\(/g) || []).length > (prev.match(/\)/g) || []).length);
+                    if (!isPrevTerm && !isCurTerm && (startsContinuation || prevHanging)) {
+                        const sep = (/^[),]/.test(cn)) ? '' : ' ';
+                        nodes[nodes.length - 1] = (prev + sep + cn).trim();
+                        continue;
                     }
                 }
+                nodes.push(cn);
             }
-            nodes = nodes.filter(n => {
-                const lower = n.toLowerCase().trim();
-                if (/^(?:simbol\s+data|data\s*\/\s*input|sub-proses|predefined\s+process|proses\s+sistem|proses|keputusan|decision|terminator)$/i.test(lower)) return false;
-                return lower.length >= 2;
-            });
 
-            const hasStartEnd = nodes.some(n => /^(mulai|start|selesai|finish|end)$/i.test(n.trim())) || /mulai|flowchart|prosedur/i.test(clean);
-            const isFramework = Boolean(isFrameworkHint) || (!hasStartEnd && (/kerangka|bagan|konseptual|pemikiran|kondisi\s*awal|tindakan|permasalahan|landasan\s*teori/i.test(clean) || nodes.length <= 4));
+            const hasExplicitTerminator = nodes.length >= 2 && (/^(mulai|start)$/i.test(nodes[0].trim()) || /^(selesai|finish|end)$/i.test(nodes[nodes.length - 1].trim()));
+            const isExplicitFlowchartCaption = /\b[34]\.\d+\b|flowchart|diagram\s+alur|bagan\s+alur|prosedur/i.test(captionHtml || '');
+            const isFramework = (hasExplicitTerminator || isExplicitFlowchartCaption)
+                ? false
+                : (Boolean(isFrameworkHint) || (/kerangka|konseptual|pemikiran|permasalahan\s+empiris|landasan\s+teor/i.test(clean) || nodes.length <= 4));
 
             if (isFramework && nodes.length < 2) {
                 nodes = [
@@ -5712,13 +5864,51 @@
         function projOdApplyToForm() {
             if (!projOdLastResult?.project_autofill) return;
             const af = projOdLastResult.project_autofill;
-            document.getElementById('riil-metode').value = af.metode || '';
-            document.getElementById('riil-sampel').value = af.sampel || '';
-            document.getElementById('riil-rumus').value = af.rumus || '';
-            document.getElementById('riil-metrik').value = af.metrik || '';
-            document.getElementById('riil-evaluasi').value = af.evaluasi || '';
+            const mergeText = (existingVal, nextVal, sep = ' | ') => {
+                const ex = String(existingVal || '').trim();
+                const nx = String(nextVal || '').trim();
+                if (!nx) return ex;
+                if (!ex || ex === nx) return nx;
+                if (ex.includes(nx)) return ex;
+                return `${ex}${sep}${nx}`;
+            };
+            const metodeEl = document.getElementById('riil-metode');
+            const sampelEl = document.getElementById('riil-sampel');
+            const rumusEl = document.getElementById('riil-rumus');
+            const metrikEl = document.getElementById('riil-metrik');
+            const evaluasiEl = document.getElementById('riil-evaluasi');
+
+            metodeEl.value = mergeText(metodeEl.value, af.metode, ' + ');
+            if (!sampelEl.value.trim() && af.sampel) sampelEl.value = af.sampel;
+            rumusEl.value = mergeText(rumusEl.value, af.rumus, '; ');
+            metrikEl.value = mergeText(metrikEl.value, af.metrik, '\n');
+            evaluasiEl.value = mergeText(evaluasiEl.value, af.evaluasi, ' | ');
+
+            // Simpan juga tabel Markdown eksak hasil kalkulator ke researchDataRiil.tables_markdown agar Bab IV mengutip tabel utuh 100%!
+            if (Array.isArray(projOdLastResult.tables) && projOdLastResult.tables.length > 0) {
+                const mdBlocks = projOdLastResult.tables.map((t) => {
+                    const hdrs = Array.isArray(t.headers) ? t.headers : [];
+                    const rws = Array.isArray(t.rows) ? t.rows : [];
+                    if (!hdrs.length || !rws.length) return '';
+                    const lines = [];
+                    if (t.title) lines.push(String(t.title).trim());
+                    lines.push('| ' + hdrs.map(h => String(h ?? '').replace(/\|/g, '/')).join(' | ') + ' |');
+                    lines.push('| ' + hdrs.map(() => '---').join(' | ') + ' |');
+                    rws.slice(0, 25).forEach((rw) => {
+                        lines.push('| ' + (Array.isArray(rw) ? rw : []).map(c => String(c ?? '').replace(/\|/g, '/')).join(' | ') + ' |');
+                    });
+                    return lines.join('\n');
+                }).filter(Boolean).join('\n\n');
+                if (mdBlocks) {
+                    const prevMd = String(researchDataRiil.tables_markdown || '').trim();
+                    researchDataRiil.tables_markdown = prevMd && !prevMd.includes(mdBlocks)
+                        ? (prevMd + '\n\n' + mdBlocks).slice(0, 16000)
+                        : mdBlocks.slice(0, 16000);
+                }
+            }
+
             switchProjOlahTab('manual');
-            showToast('Angka valid hasil SPSS berhasil diisi ke form! Klik "Simpan Data Olahan" untuk mengunci ke Bab III & IV.', 'success');
+            showToast('Angka & tabel valid SPSS digabungkan ke form (bisa jalankan beberapa uji sekaligus)! Klik "Simpan Data Olahan" untuk mengunci ke Bab III & IV.', 'success');
         }
 
         function openDataRiilModal() {
@@ -5835,7 +6025,8 @@
                 rumus: (document.getElementById('riil-rumus')?.value || '').trim(),
                 lokasi: (document.getElementById('riil-lokasi').value || '').trim(),
                 metrik: (document.getElementById('riil-metrik').value || '').trim(),
-                evaluasi: (document.getElementById('riil-evaluasi').value || '').trim()
+                evaluasi: (document.getElementById('riil-evaluasi').value || '').trim(),
+                tables_markdown: String(researchDataRiil.tables_markdown || '')
             };
             projectMeta.data_riil = researchDataRiil;
             try {
@@ -5875,15 +6066,42 @@
                 : splitBodyHtmlToPages(fullBodyHtml);
             if (!pages.length) return '';
 
+            const pgPos = document.getElementById('doc-pagenum-pos-select')?.value
+                || projectMeta?.doc_format?.page_num_position
+                || projectMeta?.posisi_nomor_halaman
+                || 'bawah_tengah';
+            const rMarginCm = document.getElementById('m-right')?.value || '3';
             let outputHtml = '';
             pages.forEach((pageContent, pIdx) => {
                 const thisPageNum = startPageNum + pIdx;
+                const isOpening = (pIdx === 0);
+                let topNumHtml = '';
+                let bottomNumHtml = `<div class="sheet-footer">${thisPageNum}</div>`;
+
+                if (pgPos === 'awal_bawah_lanjutan_kanan_atas') {
+                    if (!isOpening) {
+                        topNumHtml = `<div class="sheet-header-num" style="position:absolute; top:1.35cm; right:${rMarginCm}cm; font-size:11pt; color:#000;">${thisPageNum}</div>`;
+                        bottomNumHtml = '';
+                    }
+                } else if (pgPos === 'bawah_kanan') {
+                    bottomNumHtml = `<div class="sheet-footer" style="text-align:right;">${thisPageNum}</div>`;
+                } else if (pgPos === 'kanan_atas') {
+                    topNumHtml = `<div class="sheet-header-num" style="position:absolute; top:1.35cm; right:${rMarginCm}cm; font-size:11pt; color:#000;">${thisPageNum}</div>`;
+                    bottomNumHtml = '';
+                } else if (pgPos === 'awal_tanpa_lanjutan_bawah_tengah') {
+                    bottomNumHtml = isOpening ? '' : `<div class="sheet-footer">${thisPageNum}</div>`;
+                } else if (pgPos === 'awal_tanpa_lanjutan_kanan_atas') {
+                    topNumHtml = isOpening ? '' : `<div class="sheet-header-num" style="position:absolute; top:1.35cm; right:${rMarginCm}cm; font-size:11pt; color:#000;">${thisPageNum}</div>`;
+                    bottomNumHtml = '';
+                }
+
                 outputHtml += `
                     <div class="a4-sheet" style="min-height: 1123px; display: flex; flex-direction: column; justify-content: flex-start; margin-bottom: 24px; position: relative;">
+                        ${topNumHtml}
                         <div class="paper-editor" contenteditable="true" spellcheck="false" data-chapter="${chapterKey}" data-page="${thisPageNum}">
                             ${pageContent}
                         </div>
-                        <div class="sheet-footer">${thisPageNum}</div>
+                        ${bottomNumHtml}
                     </div>
                 `;
             });
@@ -5935,6 +6153,7 @@
                     chapterContents[chKey] = extractCleanChapterTextFromPages(allPages, { clearHighlight: false });
                     isDirty = true;
                     document.getElementById('btn-save-edit').style.display = 'inline-flex';
+                    scheduleEditorAutosave();
                 });
                 editor.addEventListener('keydown', (e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -5960,6 +6179,7 @@
                         isDirty = true;
                         const saveBtn = document.getElementById('btn-save-edit');
                         if (saveBtn) saveBtn.style.display = 'inline-flex';
+                        scheduleEditorAutosave();
                     });
                 });
                 return;
@@ -6038,6 +6258,7 @@
                     if (saveBtn) saveBtn.style.display = 'inline-flex';
                     const allPages = container.querySelectorAll(`.paper-editor[data-chapter="${activeView}"]`);
                     chapterContents[activeView] = extractCleanChapterTextFromPages(allPages, { clearHighlight: false });
+                    scheduleEditorAutosave();
                 });
                 editor.addEventListener('keydown', (e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -6130,7 +6351,13 @@
                     if (res.status === 402 || data.status === 'upgrade_required') {
                         finishLoadingSheet();
                         if (dot) dot.classList.remove('generating');
-                        openUpgradeModal(data.message || 'Buka seluruh bab dengan Paket Kuota mulai Rp15.000.', data.reason);
+                        if ((chapterContents.bab1 || '').trim()) {
+                            activeView = 'bab1';
+                            document.querySelectorAll('.nav-item').forEach((el) => el.classList.remove('active'));
+                            const b1Nav = document.getElementById('nav-item-bab1');
+                            if (b1Nav) b1Nav.classList.add('active');
+                        }
+                        openUpgradeModal(data.message || 'Bab I Anda sudah tersimpan! Aktifkan Paket Starter Rp15.000 untuk melanjutkan Bab II–V & Daftar Pustaka.', data.reason);
                         break;
                     }
                     if (!res.ok || data.status !== 'success') throw new Error(data.message || `Gagal menyusun ${key}`);
@@ -6418,12 +6645,13 @@
             return blocks.join('\n\n');
         }
 
-        async function saveActiveEdit() {
+        async function saveActiveEdit(opts = {}) {
+            const silentAutosave = Boolean(opts && opts.silentAutosave);
             const container = document.getElementById('sheets-container');
             if (!container || activeView === 'revisi') return;
             const btn = document.getElementById('btn-save-edit');
             const origBtnHtml = btn ? btn.innerHTML : '';
-            if (btn) {
+            if (btn && !silentAutosave) {
                 btn.disabled = true;
                 btn.innerHTML = '<span class="btn-mini-spinner"></span><span>Menyimpan...</span>';
             }
@@ -6442,7 +6670,7 @@
                     projectMeta.front_matter_html = htmlContent;
                     isDirty = false;
                     if (btn) btn.style.display = 'none';
-                    showToast('Perubahan Halaman Sampul & Bagian Depan berhasil disimpan.', 'success');
+                    if (!silentAutosave) showToast('Perubahan Halaman Sampul & Bagian Depan berhasil disimpan.', 'success');
                     return;
                 }
 
@@ -6469,7 +6697,7 @@
                     }
                     isDirty = false;
                     if (btn) btn.style.display = 'none';
-                    showToast(`Berhasil menyimpan perubahan pada ${savedCount} bagian naskah.`, 'success');
+                    if (!silentAutosave) showToast(`Berhasil menyimpan perubahan pada ${savedCount} bagian naskah.`, 'success');
                     return;
                 }
 
@@ -6486,10 +6714,12 @@
                 chapterContents[activeView] = data.content || htmlContent;
                 isDirty = false;
                 if (btn) btn.style.display = 'none';
-                renderActiveSheet();
-                showToast('Perubahan naskah disimpan & halaman otomatis dirapikan.', 'success');
+                if (!silentAutosave) {
+                    renderActiveSheet();
+                    showToast('Perubahan naskah disimpan & halaman otomatis dirapikan.', 'success');
+                }
             } catch (err) {
-                showToast(err.message || 'Gagal menyimpan.', 'error');
+                if (!silentAutosave) showToast(err.message || 'Gagal menyimpan.', 'error');
             } finally {
                 if (btn) {
                     btn.disabled = false;
@@ -6506,6 +6736,7 @@
             const right = document.getElementById('m-right')?.value || '3';
             const isCompactViewport = window.innerWidth <= 900;
 
+            const lineSpacing = document.getElementById('doc-spacing-select')?.value || projectMeta?.doc_format?.line_spacing || '1.5';
             document.querySelectorAll('.a4-sheet, .paper-editor').forEach(el => {
                 el.style.fontFamily = cfg.css;
                 if (el.classList.contains('a4-sheet') && !el.classList.contains('empty-sheet') && !el.classList.contains('empty-sheet-premium')) {
@@ -6515,11 +6746,36 @@
                 }
                 if (el.classList.contains('paper-editor')) {
                     el.style.fontSize = isCompactViewport ? '14px' : cfg.size;
+                    el.style.lineHeight = lineSpacing;
                 }
             });
         }
 
         window.addEventListener('resize', applyCurrentDocFormatting);
+
+        function syncQuickDownloadLayoutInputs() {
+            const f = document.getElementById('quick-download-form');
+            if (!f) return;
+            const spacing = document.getElementById('doc-spacing-select')?.value || '1.5';
+            const pgPos = document.getElementById('doc-pagenum-pos-select')?.value || 'bawah_tengah';
+            const pgFmt = document.getElementById('doc-pagenum-fmt-select')?.value || 'romawi_kecil_arab';
+            if (f.querySelector('input[name="line_spacing"]')) f.querySelector('input[name="line_spacing"]').value = spacing;
+            if (f.querySelector('input[name="page_num_position"]')) f.querySelector('input[name="page_num_position"]').value = pgPos;
+            if (f.querySelector('input[name="page_num_format"]')) f.querySelector('input[name="page_num_format"]').value = pgFmt;
+        }
+
+        function updateDocLayoutSettings(silent = false) {
+            syncQuickDownloadLayoutInputs();
+            if (!silent && typeof renderActiveSheet === 'function' && activeView !== 'revisi' && activeView !== 'lampiran') {
+                renderActiveSheet();
+            } else {
+                applyCurrentDocFormatting();
+            }
+            if (!silent) {
+                saveDocFormatToServer();
+                showToast('Pengaturan spasi & posisi nomor halaman berhasil disimpan untuk Word & PDF.', 'info');
+            }
+        }
 
         function saveDocFormatToServer() {
             const font = activeDocFontKey || 'times';
@@ -6527,7 +6783,13 @@
             const left = document.getElementById('m-left')?.value || '4';
             const bottom = document.getElementById('m-bottom')?.value || '3';
             const right = document.getElementById('m-right')?.value || '3';
-            projectMeta.doc_format = { font, top, left, bottom, right };
+            const line_spacing = document.getElementById('doc-spacing-select')?.value || '1.5';
+            const page_num_position = document.getElementById('doc-pagenum-pos-select')?.value || 'bawah_tengah';
+            const page_num_format = document.getElementById('doc-pagenum-fmt-select')?.value || 'romawi_kecil_arab';
+            projectMeta.doc_format = { font, top, left, bottom, right, line_spacing, page_num_position, page_num_format };
+            projectMeta.posisi_nomor_halaman = page_num_position;
+            projectMeta.format_nomor_halaman = page_num_format;
+            syncQuickDownloadLayoutInputs();
             try {
                 fetch(`/project/${projectId}/save-chapter`, {
                     method: 'POST',
@@ -6535,6 +6797,9 @@
                     body: JSON.stringify({
                         chapter: 'doc_format',
                         font_family: font,
+                        line_spacing,
+                        page_num_position,
+                        page_num_format,
                         margin_top: top,
                         margin_left: left,
                         margin_bottom: bottom,
@@ -6668,7 +6933,10 @@
             hintEl.textContent = `Coba Unduh Gratis: Word ${dRem}/1 · PDF ${pRem}/1`;
         }
 
-        function submitQuickDownload(format) {
+        async function submitQuickDownload(format) {
+            if (isDirty && !isGenerating) {
+                await saveActiveEdit({ silentAutosave: true });
+            }
             const isPdf = format === 'pdf';
             if (!projectUnlockedState) {
                 const remKey = isPdf ? 'pdf_remaining' : 'docx_remaining';
@@ -6682,6 +6950,7 @@
                 showToast(`Mengunduh 1x ${isPdf ? 'PDF (.pdf)' : 'Word (.docx)'} coba gratis — lihat kerapian format 4-4-3-3 & sitasinya!`, 'info');
             }
             updateMargins(true);
+            syncQuickDownloadLayoutInputs();
             const form = document.getElementById('quick-download-form');
             const coverImg = document.querySelector('.cover-logo-img');
             const activeLogo = (projectMeta && projectMeta.logo_base64) || (coverImg && coverImg.src && coverImg.src.startsWith('data:image/') ? coverImg.src : '') || localStorage.getItem(`skripsi_logo_${projectId}`) || '';
@@ -7025,10 +7294,19 @@
             if (docFmt.bottom && mBottom) mBottom.value = docFmt.bottom;
             if (docFmt.right && mRight) mRight.value = docFmt.right;
             updateMargins(true);
+            const spSel = document.getElementById('doc-spacing-select');
+            const posSel = document.getElementById('doc-pagenum-pos-select');
+            const fmtSel = document.getElementById('doc-pagenum-fmt-select');
+            if (docFmt.line_spacing && spSel) spSel.value = String(docFmt.line_spacing);
+            if (docFmt.page_num_position && posSel) posSel.value = String(docFmt.page_num_position);
+            if (docFmt.page_num_format && fmtSel) fmtSel.value = String(docFmt.page_num_format);
+            syncQuickDownloadLayoutInputs();
             if (docFmt.font && DOC_FONT_MAP[docFmt.font]) {
                 const fontSel = document.getElementById('doc-font-select');
                 if (fontSel) fontSel.value = docFmt.font;
                 updateDocFont(docFmt.font, true);
+            } else {
+                applyCurrentDocFormatting();
             }
             return true;
         }
@@ -7055,14 +7333,24 @@
             lastSyncCheckAt = now;
             syncInFlight = true;
             try {
-                const res = await fetch(`/project/${projectId}/sync-state?_=${now}`, {
+                const hashParam = lastServerStateHash ? `&known_hash=${encodeURIComponent(lastServerStateHash)}` : '';
+                const res = await fetch(`/project/${projectId}/sync-state?_=${now}${hashParam}`, {
                     method: 'GET',
                     cache: 'no-store',
                     headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' }
                 });
                 if (!res.ok) return;
                 const data = await res.json();
-                if (!data || data.status !== 'success') return;
+                if (!data) return;
+                if (typeof data.project_unlocked === 'boolean') {
+                    projectUnlockedState = data.project_unlocked;
+                }
+                if (data.free_download_status && typeof data.free_download_status === 'object') {
+                    freeDownloadStatus = data.free_download_status;
+                    refreshFreeDownloadHint();
+                }
+                if (data.status === 'unchanged') return;
+                if (data.status !== 'success') return;
                 if (!lastServerStateHash) {
                     lastServerStateHash = data.state_hash || '';
                     return;

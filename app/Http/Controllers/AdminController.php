@@ -30,26 +30,21 @@ class AdminController extends Controller
     }
 
     /**
-     * Periksa apakah akses admin sah (via session, query key ?key=..., atau email admin terdaftar).
+     * Periksa apakah akses admin sah (via session PIN terverifikasi atau email admin terverifikasi yang tidak sedang dikunci).
      */
     protected function isAdminAuthorized(Request $request): bool
     {
-        // 1. Cek jika menyertakan parameter URL langsung (misal: /admin?key=admin123 atau /admin?pin=admin123)
-        $queryKey = $request->query('key') ?? $request->query('pin');
-        if (!empty($queryKey) && $queryKey === $this->getAdminPasscode()) {
-            session(['admin_authenticated' => true]);
-            return true;
-        }
-
-        // 2. Cek session admin
         if (session('admin_authenticated') === true) {
             return true;
         }
 
-        // 3. Cek jika sedang login sebagai email admin
+        if (session('admin_locked') === true) {
+            return false;
+        }
+
         if (auth()->check()) {
             $adminEmails = ['alwi@gmail.com', 'muhalwisyahrir@gmail.com'];
-            if (in_array(strtolower(trim(auth()->user()->email)), $adminEmails)) {
+            if (in_array(strtolower(trim((string) auth()->user()->email)), $adminEmails, true)) {
                 return true;
             }
         }
@@ -137,27 +132,41 @@ class AdminController extends Controller
             return $p;
         });
 
-        $transactions = DB::table('transactions')
+        $txRows = DB::table('transactions')
             ->orderByDesc('created_at')
             ->limit(30)
-            ->get()
-            ->map(function ($tx) use ($userMap) {
-                $owner = $userMap->get($tx->user_id) ?? User::find($tx->user_id);
-                $tx->user_name = $owner->name ?? 'User #' . $tx->user_id;
-                $tx->user_email = $owner->email ?? '-';
-                return $tx;
-            });
+            ->get();
+        $wdRows = DB::table('referral_withdrawals')
+            ->orderByDesc('created_at')
+            ->limit(30)
+            ->get();
 
-        $withdrawals = DB::table('referral_withdrawals')
-            ->orderByDesc('created_at')
-            ->limit(30)
-            ->get()
-            ->map(function ($w) {
-                $owner = User::find($w->user_id);
-                $w->user_name = $owner->name ?? 'User #' . $w->user_id;
-                $w->user_email = $owner->email ?? '-';
-                return $w;
-            });
+        $extraUserIds = $txRows->pluck('user_id')
+            ->merge($wdRows->pluck('user_id'))
+            ->filter()
+            ->unique()
+            ->diff($userMap->keys())
+            ->all();
+        if (!empty($extraUserIds)) {
+            $extraUsers = User::whereIn('id', $extraUserIds)->get(['id', 'name', 'email'])->keyBy('id');
+            foreach ($extraUsers as $euId => $euObj) {
+                $userMap->put($euId, $euObj);
+            }
+        }
+
+        $transactions = $txRows->map(function ($tx) use ($userMap) {
+            $owner = $userMap->get($tx->user_id);
+            $tx->user_name = $owner->name ?? 'User #' . $tx->user_id;
+            $tx->user_email = $owner->email ?? '-';
+            return $tx;
+        });
+
+        $withdrawals = $wdRows->map(function ($w) use ($userMap) {
+            $owner = $userMap->get($w->user_id);
+            $w->user_name = $owner->name ?? 'User #' . $w->user_id;
+            $w->user_email = $owner->email ?? '-';
+            return $w;
+        });
 
         $plans = $this->billing->getPlans(true);
 
@@ -204,9 +213,10 @@ class AdminController extends Controller
             return back()->with('error', 'Kode paket tidak valid.');
         }
 
+        $isFreeGrant = $request->boolean('is_free_grant');
         $txRecord = null;
         $orderId = 'ADM-' . date('ymdHi') . '-' . strtoupper(Str::random(5));
-        $amount = (int) ($plan['price'] ?? 0);
+        $amount = $isFreeGrant ? 0 : (int) ($plan['price'] ?? 0);
         if ($amount > 0) {
             $txId = DB::table('transactions')->insertGetId([
                 'user_id' => $user->id,
@@ -229,7 +239,9 @@ class AdminController extends Controller
             $txRecord = DB::table('transactions')->where('id', $txId)->first();
         }
 
-        $this->billing->activatePackageForUser($user, $planCode, $txRecord);
+        // Aktivasi manual admin tidak mencetak komisi referral otomatis kecuali merupakan transaksi gateway nyata atau diizinkan eksplisit
+        $referralTx = ($txRecord && $request->boolean('grant_referral')) ? $txRecord : null;
+        $this->billing->activatePackageForUser($user, $planCode, $referralTx);
         if ($amount > 0) {
             $this->metaCapi->sendEvent('Purchase', $user, [
                 'content_name' => $plan['name'],
@@ -240,7 +252,8 @@ class AdminController extends Controller
                 'num_items' => 1,
             ], 'pur_' . $orderId, $request, route('billing.plans'));
         }
-        return back()->with('success', "Paket {$plan['name']} berhasil diaktifkan untuk {$user->name}.");
+        $grantNote = $isFreeGrant ? ' (Kompensasi Gratis Rp0)' : '';
+        return back()->with('success', "Paket {$plan['name']}{$grantNote} berhasil diaktifkan untuk {$user->name}.");
     }
 
     /**
@@ -282,13 +295,52 @@ class AdminController extends Controller
         return back()->with('success', 'Status pencairan referral ditandai sudah dibayar.');
     }
 
+    public function rejectWithdrawal(Request $request, $id)
+    {
+        if (!$this->isAdminAuthorized($request)) {
+            abort(403);
+        }
+        $this->billing->ensureSchema();
+
+        $refunded = DB::transaction(function () use ($id): bool {
+            $wd = DB::table('referral_withdrawals')
+                ->where('id', $id)
+                ->lockForUpdate()
+                ->first();
+            if (!$wd || $wd->status !== 'pending') {
+                return false;
+            }
+            DB::table('referral_withdrawals')
+                ->where('id', $wd->id)
+                ->update([
+                    'status' => 'rejected',
+                    'updated_at' => now(),
+                ]);
+            if ((int) $wd->amount > 0) {
+                User::where('id', $wd->user_id)->increment('referral_balance', (int) $wd->amount);
+            }
+            return true;
+        });
+
+        if (!$refunded) {
+            return back()->with('info', 'Permintaan pencairan sudah diproses sebelumnya.');
+        }
+
+        return back()->with('success', 'Pencairan ditolak dan saldo komisi telah dikembalikan ke akun pengguna.');
+    }
+
     /**
      * Verifikasi Passcode PIN Admin
      */
     public function login(Request $request)
     {
-        $pin = trim($request->input('pin', ''));
-        if ($pin === $this->getAdminPasscode()) {
+        $pin = trim((string) $request->input('pin', ''));
+        $expected = $this->getAdminPasscode();
+        if ($pin !== '' && hash_equals($expected, $pin)) {
+            if ($request->hasSession()) {
+                $request->session()->regenerate();
+            }
+            session()->forget('admin_locked');
             session(['admin_authenticated' => true]);
             return redirect()->route('admin.dashboard')->with('success', 'Akses Admin Berhasil Diberikan.');
         }
@@ -302,6 +354,7 @@ class AdminController extends Controller
     public function logout(Request $request)
     {
         session()->forget('admin_authenticated');
+        session(['admin_locked' => true]);
         return redirect()->route('admin.dashboard')->with('info', 'Sesi admin telah dikunci.');
     }
 }

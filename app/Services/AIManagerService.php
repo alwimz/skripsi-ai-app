@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Exception;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class AIManagerService
@@ -20,71 +19,8 @@ class AIManagerService
     }
 
     /**
-     * Fallback AI Gratis tanpa API Key (OpenAI-compatible endpoint)
-     * Menjamin aplikasi tetap berjalan 100% meskipun API Key Gemini/Groq kadaluarsa atau terkena limit.
-     */
-    protected function generateFreeFallback(string $prompt, ?string $imageBase64 = null): string
-    {
-        $messages = [
-            [
-                'role' => 'system',
-                'content' => 'Anda adalah Profesor Pembimbing Akademik Senior di Perguruan Tinggi Indonesia yang ahli menyusun dan merevisi naskah skripsi S1 sesuai standar DIKTI, KBBI, EYD V, dan sitasi APA 7th Edition.'
-            ]
-        ];
-
-        if ($imageBase64) {
-            $imageUrl = str_starts_with($imageBase64, 'data:image')
-                ? $imageBase64
-                : 'data:image/jpeg;base64,' . $imageBase64;
-
-            $messages[] = [
-                'role' => 'user',
-                'content' => [
-                    ['type' => 'text', 'text' => $prompt],
-                    ['type' => 'image_url', 'image_url' => ['url' => $imageUrl]]
-                ]
-            ];
-        } else {
-            $messages[] = [
-                'role' => 'user',
-                'content' => $prompt
-            ];
-        }
-
-        foreach ($imageBase64 ? ['openai'] : ['deepseek', 'openai'] as $freeModel) {
-            foreach (['https://text.pollinations.ai/openai', 'https://text.pollinations.ai/'] as $pollUrl) {
-                try {
-                    $response = Http::withHeaders([
-                        'Content-Type' => 'application/json',
-                    ])
-                    ->timeout(100)
-                    ->post($pollUrl, [
-                        'model' => $freeModel,
-                        'messages' => $messages,
-                        'temperature' => 0.25,
-                    ]);
-
-                    if ($response->successful()) {
-                        $json = $response->json();
-                        $content = $json['choices'][0]['message']['content'] ?? '';
-                        if (trim($content) !== '') {
-                            return $content;
-                        }
-                        if (is_string($response->body()) && strlen(trim($response->body())) > 20 && !str_starts_with(trim($response->body()), '{')) {
-                            return trim($response->body());
-                        }
-                    }
-                } catch (Exception $e) {
-                    Log::warning("Free AI ($freeModel @ $pollUrl) fallback error: " . $e->getMessage());
-                }
-            }
-        }
-
-        throw new Exception('Seluruh layanan AI sedang sibuk sementara. Silakan coba kembali beberapa saat lagi.');
-    }
-
-    /**
-     * Generate text dengan pilihan model ('auto', 'deepseek', 'groq', atau 'gemini') + multi-layer fallback
+     * Generate text dengan prioritas utama DeepSeek V4 Pro ('deepseek-v4-pro' -> 'deepseek-flash' -> 'deepseek-chat'),
+     * tanpa membocorkan naskah pelanggan ke endpoint publik gratis pihak ketiga.
      */
     public function generateText(string $prompt, string $model = 'auto'): string
     {
@@ -92,47 +28,39 @@ class AIManagerService
             try {
                 return $this->gemini->generateText($prompt);
             } catch (Exception $geminiEx) {
-                Log::warning('Gemini gagal, mencoba fallback ke DeepSeek: ' . $geminiEx->getMessage());
-                try {
-                    return $this->groq->generateText($prompt);
-                } catch (Exception $dsEx) {
-                    return $this->generateFreeFallback($prompt);
-                }
+                Log::warning('Gemini gagal, beralih ke DeepSeek V4 Pro: ' . $geminiEx->getMessage());
+                return $this->groq->generateText($prompt);
             }
         }
 
-        // Default ('auto', 'deepseek', 'groq'): Prioritas DeepSeek -> Fallback Gemini -> Fallback Free AI
         try {
-            return $this->groq->generateText($prompt);
+            return $this->groq->generateText($prompt, $model);
         } catch (Exception $dsEx) {
-            Log::warning('DeepSeek gagal, mencoba Gemini & Backup AI: ' . $dsEx->getMessage());
+            Log::warning('DeepSeek utama gagal, mencoba cadangan Gemini jika terkonfigurasi: ' . $dsEx->getMessage());
             try {
                 return $this->gemini->generateText($prompt);
             } catch (Exception $geminiEx) {
-                Log::warning('Gemini juga gagal, menggunakan Free AI Fallback: ' . $geminiEx->getMessage());
-                return $this->generateFreeFallback($prompt);
+                throw $dsEx;
             }
         }
     }
 
     /**
      * Generate dengan dukungan Gambar (Revisi coretan dosen / soal bergambar)
+     * Prioritas 1: DeepSeek V4.1 Flash Multimodal ('deepseek-flash') menggunakan API Key DeepSeek resmi!
+     * Prioritas 2: Gemini Vision (jika tersedia)
      */
     public function generateWithImage(string $prompt, ?string $image = null, string $model = 'auto'): string
     {
         if ($image) {
             try {
-                return $this->gemini->generateVision($prompt, $image);
-            } catch (Exception $e) {
-                Log::warning('Gemini Vision gagal, menggunakan Vision Fallback: ' . $e->getMessage());
+                return $this->groq->generateVision($prompt, $image);
+            } catch (Exception $dsVisionEx) {
+                Log::warning('DeepSeek Flash Vision gagal, mencoba Gemini Vision: ' . $dsVisionEx->getMessage());
                 try {
-                    return $this->generateFreeFallback($prompt, $image);
-                } catch (Exception $freeEx) {
-                    // Jika kedua layanan vision gagal, JANGAN biarkan error unhandled memunculkan alert 'Seluruh layanan AI sibuk'!
-                    // Lakukan fallback ke text model (DeepSeek/Groq/Gemini) agar pengguna tetap mendapatkan jawaban konsultasi akademik!
-                    Log::warning('Vision fallback gagal, menggunakan text model fallback: ' . $freeEx->getMessage());
-                    $fallbackPrompt = "MAHASISWA MELAMPIRKAN GAMBAR DENGAN PERTANYAAN: \"{$prompt}\"\n\nInstruksi: Berikan jawaban bimbingan akademik yang ramah dan solutif. Sampaikan bahwa gambar/dokumen telah diterima. Jika memerlukan analisis visual mendalam terhadap logo/bagan/tabel, sarankan mahasiswa juga mengetikkan nama institusi atau ringkasan isi gambar, lalu bantu jelaskan relevansinya dengan penelitian skripsi.";
-                    return $this->generateText($fallbackPrompt, $model);
+                    return $this->gemini->generateVision($prompt, $image);
+                } catch (Exception $geminiVisionEx) {
+                    throw new Exception('Gagal membaca lampiran gambar secara visual. Pastikan format gambar JPG/PNG jelas atau ketikkan isi poin revisi secara teks.');
                 }
             }
         }

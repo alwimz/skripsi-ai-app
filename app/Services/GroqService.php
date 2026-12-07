@@ -3,32 +3,70 @@
 namespace App\Services;
 
 use Exception;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class GroqService
 {
+    public static function decryptStoredKey(string $stored): string
+    {
+        $trimmed = trim($stored);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (str_starts_with($trimmed, 'sk-') || str_starts_with($trimmed, 'gsk_') || str_starts_with($trimmed, 'AIza') || str_starts_with($trimmed, 'AQ.')) {
+            return $trimmed;
+        }
+        try {
+            return trim(Crypt::decryptString($trimmed));
+        } catch (\Throwable $e) {
+            return $trimmed;
+        }
+    }
+
     private function getApiKeys(): array
     {
         $rows = [];
         try {
             $hasProvider = Schema::hasColumn('api_keys', 'provider');
-            $dbKeys = DB::table('api_keys')
-                ->where('is_active', true)
-                ->where(function ($q) use ($hasProvider) {
-                    $q->where('key', 'like', 'sk-%')
-                      ->orWhere('key', 'like', 'gsk_%');
-                    if ($hasProvider) {
-                        $q->orWhereIn('provider', ['deepseek', 'groq']);
+            $hasUserId = Schema::hasColumn('api_keys', 'user_id');
+
+            $query = DB::table('api_keys')->where('is_active', true);
+            if ($hasUserId) {
+                $authId = Auth::id();
+                $query->where(function ($uq) use ($authId) {
+                    $uq->whereNull('user_id');
+                    if ($authId) {
+                        $uq->orWhere('user_id', $authId);
                     }
-                })
+                });
+            }
+
+            if ($hasProvider) {
+                $query->where(function ($pq) {
+                    $pq->whereIn('provider', ['deepseek', 'groq'])
+                        ->orWhere('key', 'like', 'sk-%')
+                        ->orWhere('key', 'like', 'gsk_%')
+                        ->orWhere('key', 'like', 'eyJ%');
+                });
+            }
+
+            $dbKeys = $query
+                ->orderByRaw($hasUserId && Auth::check() ? 'CASE WHEN user_id = ' . (int) Auth::id() . ' THEN 0 ELSE 1 END ASC' : 'id ASC')
+                ->orderBy('usage_count', 'asc')
                 ->orderBy('id', 'asc')
-                ->get(['id', 'key']);
+                ->get(['id', 'key', $hasProvider ? 'provider' : DB::raw("'' as provider")]);
 
             foreach ($dbKeys as $item) {
-                $rows[] = (object) ['id' => $item->id, 'key' => trim($item->key)];
+                $plain = self::decryptStoredKey((string) $item->key);
+                if ($plain === '' || str_starts_with($plain, 'AIza') || str_starts_with($plain, 'AQ.')) {
+                    continue;
+                }
+                $rows[] = (object) ['id' => $item->id, 'key' => $plain];
             }
         } catch (Exception $e) {
             Log::warning('DeepSeek/Groq DB key lookup skipped: ' . $e->getMessage());
@@ -41,7 +79,7 @@ class GroqService
             config('services.groq.key') ?: env('GROQ_API_KEY'),
         ]);
         foreach ($envKeys as $ek) {
-            $rows[] = (object) ['id' => 0, 'key' => trim($ek)];
+            $rows[] = (object) ['id' => 0, 'key' => trim((string) $ek)];
         }
 
         $unique = [];
@@ -56,46 +94,118 @@ class GroqService
         return $unique;
     }
 
-    public function generateText(string $prompt): string
+    private function buildDynamicSystemPrompt(string $prompt): string
     {
+        $isEnglish = (bool) preg_match('/BAHASA PENULISAN[^\n]*INGGRIS|WRITE STRICTLY IN ACADEMIC ENGLISH|Language:\s*English/i', $prompt);
+
+        if ($isEnglish) {
+            return 'You are a Senior Full Professor and Thesis Supervisor overseeing Undergraduate (S1) Research Proposals and Theses across all academic disciplines (Computer Science/Engineering, Economics/Management/Accounting, Medicine/Pharmacy/Nursing, Law, Education, Social Sciences, Psychology, Natural Sciences/Agriculture, and Humanities). Strict rules: (1) Write in natural, rigorous, publication-grade academic English free of AI meta-commentary or conversational filler, (2) Follow the exact citation style, research methodology, and chapter/sub-chapter numbering specified in the user prompt, (3) Never invent unverified statistics or alter locked figures across chapters, (4) Render mathematical formulas in clean Unicode without raw LaTeX backslashes, (5) Render tables using clean Markdown Table syntax with consistent column counts.';
+        }
+
+        return 'Anda adalah Profesor dan Dosen Pembimbing Skripsi Senior di Perguruan Tinggi Indonesia (PTN/PTS) yang menguasai standar SN-Dikti, KBBI, dan EYD V lintas seluruh rumpun ilmu (Informatika/Teknik, Kesehatan/Kedokteran/Farmasi/Keperawatan, MIPA/Pertanian, Ekonomi/Manajemen/Akuntansi, Pendidikan/FKIP, Hukum/Syariah, Sosial/Komunikasi, Psikologi, dan Humaniora). Aturan mutlak: (1) Tulis langsung isi naskah ilmiah formal yang mengalir alami TANPA kalimat pengantar/komentar chat AI, (2) Ikuti secara presisi gaya sitasi (APA 7th / IEEE / Harvard / Chicago / Vancouver / Footnote), bahasa, format penomoran sub-bab, dan metodologi jurusan yang diminta pada prompt, (3) Jaga konsistensi mutlak seluruh angka, jumlah sampel, variabel, rumusan masalah, dan sitasi antar-bab, (4) Tulis rumus matematika dalam Unicode bersih tanpa kode LaTeX mentah, (5) Sajikan tabel dalam Markdown Table rapi dengan baris judul "Tabel X.Y ..." tepat satu baris tersendiri di atas tabel.';
+    }
+
+    public function generateText(string $prompt, string $model = 'auto', array $images = []): string
+    {
+        if (!empty($images[0])) {
+            return $this->generateVision($prompt, (string) $images[0]);
+        }
+
         $keys = $this->getApiKeys();
         $lastError = '';
-
-        $systemMsg = 'Anda adalah Profesor dan Dosen Pembimbing Skripsi Senior di Perguruan Tinggi Indonesia (PTN/PTS). Anda ahli menyusun proposal (Bab I–III) dan skripsi lengkap (Bab I–V) lintas semua jurusan (Informatika/Teknik, Ekonomi/Manajemen/Akuntansi, Pendidikan/FKIP, Kesehatan/Kedokteran/Farmasi, Hukum, Sosial/Komunikasi, Psikologi) sesuai standar DIKTI, EYD V, KBBI, dan sitasi APA 7th Edition. Aturan mutlak: (1) Bahasa Indonesia ilmiah alami bebas klise AI, (2) Notasi matematika menggunakan Unicode bersih tanpa kode LaTeX mentah, (3) Patuhi batas tahun terbit minimum sitasi dan gunakan referensi ilmiah terverifikasi, (4) Format tabel menggunakan Markdown Table rapi dengan jumlah kolom konsisten, (5) Format diagram/flowchart menggunakan blok kode vertikal [Tahap] dipisahkan tanda panah ke bawah (↓).';
+        $systemMsg = $this->buildDynamicSystemPrompt($prompt);
+        $preferFast = in_array(strtolower(trim($model)), ['fast', 'flash', 'deepseek-flash'], true);
 
         foreach ($keys as $keyRow) {
             $apiKey = $keyRow->key;
 
             if (str_starts_with($apiKey, 'sk-or-')) {
                 $endpoint = 'https://openrouter.ai/api/v1/chat/completions';
-                $models = ['deepseek/deepseek-chat:free', 'deepseek/deepseek-r1:free', 'deepseek/deepseek-chat'];
+                $models = $preferFast
+                    ? ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-chat']
+                    : ['deepseek/deepseek-v4-pro', 'deepseek/deepseek-flash', 'deepseek/deepseek-chat'];
             } elseif (str_starts_with($apiKey, 'gsk_')) {
                 $endpoint = 'https://api.groq.com/openai/v1/chat/completions';
                 $models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
             } else {
                 $endpoint = 'https://api.deepseek.com/chat/completions';
-                $models = ['deepseek-chat', 'deepseek-reasoner'];
+                $models = $preferFast
+                    ? ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat']
+                    : ['deepseek-v4-pro', 'deepseek-flash', 'deepseek-chat'];
             }
 
-            foreach ($models as $model) {
+            foreach ($models as $activeModel) {
+                $isV4 = in_array($activeModel, ['deepseek-v4-pro', 'deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-flash'], true);
+                $maxTokens = $isV4 ? 16384 : 8192;
+
                 try {
-                    $response = Http::withHeaders([
-                        'Authorization' => 'Bearer ' . $apiKey,
-                        'Content-Type'  => 'application/json',
-                    ])
-                    ->timeout(120)
-                    ->post($endpoint, [
-                        'model' => $model,
+                    $payload = [
+                        'model' => $activeModel,
                         'messages' => [
                             ['role' => 'system', 'content' => $systemMsg],
                             ['role' => 'user', 'content' => $prompt],
                         ],
                         'temperature' => 0.25,
-                        'max_tokens' => 8192,
-                    ]);
+                        'max_tokens' => $maxTokens,
+                    ];
+                    if ($isV4) {
+                        $payload['thinking'] = ['type' => 'disabled'];
+                    }
+
+                    $response = Http::withHeaders([
+                        'Authorization' => 'Bearer ' . $apiKey,
+                        'Content-Type'  => 'application/json',
+                    ])
+                        ->timeout(115)
+                        ->retry(2, 600, function ($exception) {
+                            return $exception instanceof \Illuminate\Http\Client\ConnectionException;
+                        }, false)
+                        ->post($endpoint, $payload);
+
+                    // Fallback kompatibilitas jika endpoint menolak field thinking
+                    if ($response->status() === 400 && isset($payload['thinking'])) {
+                        unset($payload['thinking']);
+                        $payload['max_tokens'] = 8192;
+                        $response = Http::withHeaders([
+                            'Authorization' => 'Bearer ' . $apiKey,
+                            'Content-Type'  => 'application/json',
+                        ])
+                            ->timeout(115)
+                            ->post($endpoint, $payload);
+                    }
 
                     if ($response->successful()) {
-                        $content = $response->json()['choices'][0]['message']['content'] ?? '';
+                        $json = $response->json();
+                        $choice = $json['choices'][0] ?? [];
+                        $content = (string) ($choice['message']['content'] ?? '');
+                        $finishReason = strtolower((string) ($choice['finish_reason'] ?? ''));
+
+                        // Auto-continuation 1x jika bab panjang terpotong batas max_tokens
+                        if (trim($content) !== '' && $finishReason === 'length') {
+                            try {
+                                $contPayload = $payload;
+                                $contPayload['messages'] = [
+                                    ['role' => 'system', 'content' => $systemMsg],
+                                    ['role' => 'user', 'content' => $prompt],
+                                    ['role' => 'assistant', 'content' => $content],
+                                    ['role' => 'user', 'content' => 'Lanjutkan penulisan tepat dari kalimat/baris terakhir di atas hingga seluruh sub-bab selesai tuntas, tanpa mengulang bagian sebelumnya dan tanpa komentar pengantar apa pun.'],
+                                ];
+                                $contPayload['max_tokens'] = 8192;
+                                $contResp = Http::withHeaders([
+                                    'Authorization' => 'Bearer ' . $apiKey,
+                                    'Content-Type'  => 'application/json',
+                                ])->timeout(90)->post($endpoint, $contPayload);
+                                if ($contResp->successful()) {
+                                    $extra = (string) ($contResp->json()['choices'][0]['message']['content'] ?? '');
+                                    if (trim($extra) !== '') {
+                                        $content = rtrim($content) . "\n" . ltrim($extra);
+                                    }
+                                }
+                            } catch (\Throwable $contEx) {
+                                Log::info('Auto-continuation skipped: ' . $contEx->getMessage());
+                            }
+                        }
+
                         if (trim($content) !== '') {
                             if (!empty($keyRow->id)) {
                                 DB::table('api_keys')->where('id', $keyRow->id)->increment('usage_count');
@@ -104,7 +214,7 @@ class GroqService
                         }
                     }
 
-                    $lastError = 'HTTP ' . $response->status() . ': ' . $response->body();
+                    $lastError = 'HTTP ' . $response->status() . ' (' . $activeModel . ')';
                     if ($response->status() === 401 || $response->status() === 402) {
                         break;
                     }
@@ -114,41 +224,81 @@ class GroqService
             }
         }
 
-        // Engine DeepSeek Versi Gratis Realtime (otomatis jika belum ada key atau key terkena limit)
-        foreach (['deepseek', 'openai'] as $freeModel) {
-            foreach (['https://text.pollinations.ai/openai', 'https://text.pollinations.ai/'] as $pollUrl) {
-                try {
-                    $payload = [
-                        'messages' => [
-                            ['role' => 'system', 'content' => $systemMsg],
-                            ['role' => 'user', 'content' => $prompt],
+        Log::error('DeepSeek Engine Error', ['error' => $lastError]);
+        throw new Exception('Layanan AI DeepSeek sedang padat atau gangguan sementara. Silakan coba kembali dalam beberapa saat.');
+    }
+
+    /**
+     * Multimodal Vision menggunakan DeepSeek V4.1 Flash ('deepseek-flash') dengan API Key DeepSeek resmi
+     */
+    public function generateVision(string $prompt, string $imageBase64): string
+    {
+        $keys = $this->getApiKeys();
+        $lastError = '';
+        $systemMsg = $this->buildDynamicSystemPrompt($prompt);
+
+        $imageUrl = str_starts_with($imageBase64, 'data:image')
+            ? $imageBase64
+            : 'data:image/jpeg;base64,' . $imageBase64;
+
+        foreach ($keys as $keyRow) {
+            $apiKey = $keyRow->key;
+            if (str_starts_with($apiKey, 'gsk_')) {
+                continue;
+            }
+            $endpoint = str_starts_with($apiKey, 'sk-or-')
+                ? 'https://openrouter.ai/api/v1/chat/completions'
+                : 'https://api.deepseek.com/chat/completions';
+            $visionModel = str_starts_with($apiKey, 'sk-or-')
+                ? 'deepseek/deepseek-flash'
+                : 'deepseek-flash';
+
+            try {
+                $payload = [
+                    'model' => $visionModel,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemMsg],
+                        [
+                            'role' => 'user',
+                            'content' => [
+                                ['type' => 'text', 'text' => $prompt],
+                                ['type' => 'image_url', 'image_url' => ['url' => $imageUrl, 'detail' => 'auto']],
+                            ],
                         ],
-                        'model' => $freeModel,
-                        'temperature' => 0.25,
-                    ];
+                    ],
+                    'max_tokens' => 8192,
+                    'temperature' => 0.25,
+                    'thinking' => ['type' => 'disabled'],
+                ];
 
-                    $freeResp = Http::withHeaders(['Content-Type' => 'application/json'])
-                        ->timeout(100)
-                        ->post($pollUrl, $payload);
+                $response = Http::withHeaders([
+                    'Authorization' => 'Bearer ' . $apiKey,
+                    'Content-Type'  => 'application/json',
+                ])->timeout(110)->post($endpoint, $payload);
 
-                    if ($freeResp->successful()) {
-                        $json = $freeResp->json();
-                        $content = $json['choices'][0]['message']['content'] ?? '';
-                        if (trim($content) !== '') {
-                            return $content;
-                        }
-                        $rawBody = trim($freeResp->body());
-                        if (strlen($rawBody) > 25 && !str_starts_with($rawBody, '{')) {
-                            return $rawBody;
-                        }
-                    }
-                } catch (Exception $e) {
-                    $lastError = $e->getMessage();
+                if ($response->status() === 400 && isset($payload['thinking'])) {
+                    unset($payload['thinking']);
+                    $response = Http::withHeaders([
+                        'Authorization' => 'Bearer ' . $apiKey,
+                        'Content-Type'  => 'application/json',
+                    ])->timeout(110)->post($endpoint, $payload);
                 }
+
+                if ($response->successful()) {
+                    $content = (string) ($response->json()['choices'][0]['message']['content'] ?? '');
+                    if (trim($content) !== '') {
+                        if (!empty($keyRow->id)) {
+                            DB::table('api_keys')->where('id', $keyRow->id)->increment('usage_count');
+                        }
+                        return $content;
+                    }
+                }
+                $lastError = 'HTTP ' . $response->status() . ' (deepseek-flash vision)';
+            } catch (Exception $e) {
+                $lastError = $e->getMessage();
             }
         }
 
-        Log::error('DeepSeek/Groq Error', ['error' => $lastError]);
-        throw new Exception('Gagal memproses AI DeepSeek: ' . $lastError);
+        throw new Exception('Analisis visual DeepSeek Flash belum dapat memproses gambar: ' . $lastError);
     }
 }

@@ -30,10 +30,12 @@ class PlagiarismController extends Controller
     {
         $request->validate([
             'text' => 'nullable|string|max:180000',
+            'extracted_text' => 'nullable|string|max:180000',
             'project_id' => 'nullable|integer',
-            'file' => 'nullable|file|max:8192',
+            'file' => 'nullable|file|mimes:docx,pdf,txt,md|max:8192',
             'compare_text' => 'nullable|string|max:180000',
-            'compare_file' => 'nullable|file|max:8192',
+            'compare_extracted_text' => 'nullable|string|max:180000',
+            'compare_file' => 'nullable|file|mimes:docx,pdf,txt,md|max:8192',
             'doc_title' => 'nullable|string|max:240',
             'exclude_bibliography' => 'nullable',
             'exclude_quotes' => 'nullable',
@@ -42,6 +44,7 @@ class PlagiarismController extends Controller
 
         $docTitle = trim((string) $request->input('doc_title', ''));
         $rawText = trim((string) $request->input('text', ''));
+        $clientExtracted = trim((string) $request->input('extracted_text', ''));
 
         if ($request->filled('project_id')) {
             $proj = Project::where('user_id', Auth::id())->find($request->input('project_id'));
@@ -59,10 +62,12 @@ class PlagiarismController extends Controller
             $rawText = implode("\n\n", $parts);
         } elseif ($request->hasFile('file')) {
             $file = $request->file('file');
-            $rawText = $this->extractFileText($file);
+            $rawText = mb_strlen($clientExtracted) >= 80 ? $clientExtracted : $this->extractFileText($file);
             if ($docTitle === '') {
                 $docTitle = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
             }
+        } elseif ($rawText === '' && $clientExtracted !== '') {
+            $rawText = $clientExtracted;
         }
 
         if (mb_strlen($rawText) < 80) {
@@ -87,11 +92,14 @@ class PlagiarismController extends Controller
         }
 
         $compareText = trim((string) $request->input('compare_text', ''));
+        $compareExtracted = trim((string) $request->input('compare_extracted_text', ''));
         $compareTitle = 'Dokumen Pembanding';
         if ($request->hasFile('compare_file')) {
             $cf = $request->file('compare_file');
-            $compareText = $this->extractFileText($cf);
+            $compareText = mb_strlen($compareExtracted) >= 40 ? $compareExtracted : $this->extractFileText($cf);
             $compareTitle = pathinfo($cf->getClientOriginalName(), PATHINFO_FILENAME);
+        } elseif ($compareText === '' && $compareExtracted !== '') {
+            $compareText = $compareExtracted;
         }
 
         $toBool = fn($val, $default = true) => $val === null
@@ -158,6 +166,10 @@ class PlagiarismController extends Controller
 
         $scoreColor = $overall <= 15 ? '#059669' : ($overall <= 25 ? '#d97706' : '#dc2626');
 
+        $safeHex = static fn ($val, string $fallback): string => preg_match('/^#[0-9a-fA-F]{3,8}$/', trim((string) $val))
+            ? trim((string) $val)
+            : $fallback;
+
         $bodyHtml = '';
         foreach ($payload['sentences'] as $s) {
             $txt = e((string) ($s['text'] ?? ''));
@@ -166,8 +178,8 @@ class PlagiarismController extends Controller
                 continue;
             }
             if (!empty($s['matched']) && !empty($s['color'])) {
-                $bg = e((string) ($s['color']['bg'] ?? '#fee2e2'));
-                $badgeBg = e((string) ($s['color']['badge'] ?? '#dc2626'));
+                $bg = $safeHex($s['color']['bg'] ?? '', '#fee2e2');
+                $badgeBg = $safeHex($s['color']['badge'] ?? '', '#dc2626');
                 $num = (int) ($s['source_number'] ?? 1);
                 $bodyHtml .= '<span class="hl" style="background:' . $bg . ';"><span class="hl-num" style="background:' . $badgeBg . ';">' . $num . '</span> ' . $txt . '</span> ';
             } else {
@@ -178,7 +190,7 @@ class PlagiarismController extends Controller
         $sourcesHtml = '';
         foreach (($payload['sources'] ?? []) as $src) {
             $num = (int) ($src['number'] ?? 1);
-            $badgeBg = e((string) ($src['color']['badge'] ?? '#2563eb'));
+            $badgeBg = $safeHex($src['color']['badge'] ?? '', '#2563eb');
             $sTitle = e((string) ($src['title'] ?? 'Sumber'));
             $sOrigin = e((string) ($src['origin'] ?? 'Internet'));
             $sUrl = e((string) ($src['url'] ?? ''));
@@ -265,6 +277,11 @@ class PlagiarismController extends Controller
             if ($ext === 'docx' && class_exists(ZipArchive::class)) {
                 $zip = new ZipArchive();
                 if ($zip->open($path) === true) {
+                    $stat = $zip->statName('word/document.xml');
+                    if (is_array($stat) && ($stat['size'] ?? 0) > 15 * 1024 * 1024) {
+                        $zip->close();
+                        return '';
+                    }
                     $xml = $zip->getFromName('word/document.xml');
                     $zip->close();
                     if ($xml !== false) {

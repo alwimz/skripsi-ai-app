@@ -682,13 +682,17 @@
                                                 <button type="submit" title="Kembalikan 1 slot kuota terpakai" style="padding:5px 9px; border-radius:7px; border:1px solid rgba(251,191,36,0.4); background:rgba(245,158,11,0.16); color:#fcd34d; font-size:11px; font-weight:700; cursor:pointer;">+1 Kuota</button>
                                             </form>
                                         @endif
-                                        <form action="{{ route('admin.users.plan', ['id' => $u->id]) }}" method="POST" style="display:inline-flex; gap:6px; align-items:center;">
+                                        <form action="{{ route('admin.users.plan', ['id' => $u->id]) }}" method="POST" style="display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap;">
                                             @csrf
                                             <select name="plan_code" style="padding:5px 8px; border-radius:7px; border:1px solid rgba(255,255,255,0.16); background:#0f172a; color:#f8fafc; font-size:11.5px;">
                                                 @foreach(($plans ?? []) as $pCode => $pInfo)
                                                     <option value="{{ $pCode }}" {{ $uPlan === $pCode ? 'selected' : '' }}>{{ $pInfo['name'] }}</option>
                                                 @endforeach
                                             </select>
+                                            <label title="Centang jika aktivasi gratis/kompensasi (Rp0, tanpa tambah pendapatan & tanpa komisi referral)" style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:#94a3b8; cursor:pointer;">
+                                                <input type="checkbox" name="is_free_grant" value="1" style="accent-color:#4f46e5;">
+                                                <span>Rp0</span>
+                                            </label>
                                             <button type="submit" style="padding:5px 10px; border-radius:7px; border:none; background:#4f46e5; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">Simpan</button>
                                         </form>
                                     </div>
@@ -846,10 +850,18 @@
                                     <td>{{ strtoupper($wd->status) }}</td>
                                     <td style="text-align:right;">
                                         @if($wd->status === 'pending')
-                                            <form action="{{ route('admin.withdrawals.paid', ['id' => $wd->id]) }}" method="POST" style="display:inline;">
-                                                @csrf
-                                                <button type="submit" style="padding:5px 10px; border-radius:7px; border:none; background:#10b981; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">Tandai Cair</button>
-                                            </form>
+                                            <div style="display:inline-flex; gap:6px; align-items:center;">
+                                                <form action="{{ route('admin.withdrawals.paid', ['id' => $wd->id]) }}" method="POST" style="display:inline;">
+                                                    @csrf
+                                                    <button type="submit" style="padding:5px 10px; border-radius:7px; border:none; background:#10b981; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">Tandai Cair</button>
+                                                </form>
+                                                <form action="{{ route('admin.withdrawals.reject', ['id' => $wd->id]) }}" method="POST" style="display:inline;" onsubmit="return confirm('Tolak pencairan ini dan kembalikan saldo komisi ke pengguna?');">
+                                                    @csrf
+                                                    <button type="submit" style="padding:5px 10px; border-radius:7px; border:1px solid rgba(248,113,113,0.4); background:rgba(239,68,68,0.16); color:#fca5a5; font-size:11.5px; font-weight:700; cursor:pointer;">Tolak &amp; Refund</button>
+                                                </form>
+                                            </div>
+                                        @elseif($wd->status === 'rejected')
+                                            <span style="color:#f87171; font-size:12px;">✕ Ditolak (Refund)</span>
                                         @else
                                             <span style="color:#34d399; font-size:12px;">✓ Lunas</span>
                                         @endif

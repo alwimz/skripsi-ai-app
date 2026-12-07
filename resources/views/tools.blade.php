@@ -5695,6 +5695,14 @@
 
                 setProc('comp-pdf', true, 'Membuka file PDF...', 8);
                 const rawBytes = new Uint8Array(await compPdfFile.arrayBuffer());
+
+                // Optimasi struktur stream PDF asli lebih dulu (menjaga teks vektor 100% tajam tanpa membengkak!)
+                let bestVectorBytes = null;
+                try {
+                    const vecDoc = await window.PDFLib.PDFDocument.load(rawBytes, { ignoreEncryption: true });
+                    bestVectorBytes = await vecDoc.save({ useObjectStreams: true });
+                } catch (e) {}
+
                 const pdfJsDoc = await window.pdfjsLib.getDocument({ data: rawBytes }).promise;
                 const outDoc = await window.PDFLib.PDFDocument.create();
 
@@ -5721,17 +5729,24 @@
                 }
 
                 setProc('comp-pdf', true, 'Menyimpan PDF hasil kompresi...', 94);
-                const finalBytes = await outDoc.save({ useObjectStreams: false });
-                lastCompPdfBlob = new Blob([finalBytes], { type: 'application/pdf' });
+                const rasterBytes = await outDoc.save({ useObjectStreams: true });
+                const rasterBlob = new Blob([rasterBytes], { type: 'application/pdf' });
+                const vectorBlob = bestVectorBytes
+                    ? new Blob([bestVectorBytes], { type: 'application/pdf' })
+                    : compPdfFile;
+                const bestNonBloatVector = vectorBlob.size <= compPdfFile.size ? vectorBlob : compPdfFile;
+                const keptVector = rasterBlob.size >= bestNonBloatVector.size * 0.96;
+
+                lastCompPdfBlob = keptVector ? bestNonBloatVector : rasterBlob;
                 lastCompPdfName = compPdfFile.name.replace(/\.pdf$/i, '') + '_kompres.pdf';
 
                 setProc('comp-pdf', true, 'Selesai!', 100);
                 setTimeout(() => setProc('comp-pdf', false), 220);
 
-                const savedPct = compPdfFile.size > 0 ? Math.round((1 - lastCompPdfBlob.size / compPdfFile.size) * 100) : 0;
-                const diffTxt = savedPct >= 0
-                    ? `${formatBytes(compPdfFile.size)} → ${formatBytes(lastCompPdfBlob.size)} (Hemat ${savedPct}%)`
-                    : `${formatBytes(compPdfFile.size)} → ${formatBytes(lastCompPdfBlob.size)} (PDF teks asli sudah sangat ringan — coba tingkat Sangat Ringan)`;
+                const savedPct = compPdfFile.size > 0 ? Math.max(0, Math.round((1 - lastCompPdfBlob.size / compPdfFile.size) * 100)) : 0;
+                const diffTxt = keptVector
+                    ? `${formatBytes(compPdfFile.size)} → ${formatBytes(lastCompPdfBlob.size)} (Hemat ${savedPct}% · Teks Vektor Tetap Tajam)`
+                    : `${formatBytes(compPdfFile.size)} → ${formatBytes(lastCompPdfBlob.size)} (Hemat ${savedPct}%)`;
 
                 showResultCard('comp-pdf', lastCompPdfName, `${total} halaman · ${diffTxt}`);
                 document.getElementById('btn-preview-comp-pdf').onclick = () => openBlobPreview(lastCompPdfBlob);

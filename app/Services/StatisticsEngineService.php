@@ -563,12 +563,12 @@ class StatisticsEngineService
         }
         $equation = $yCol . ' = ' . implode('', $eqTerms);
 
-        // Uji Asumsi Klasik
+        // Uji Asumsi Klasik (N <= 50 acuan utama Shapiro-Wilk; N > 50 acuan utama Kolmogorov-Smirnov Lilliefors setara IBM SPSS)
         $resMean = $this->mean($residuals);
         $resSd = $this->sampleStd($residuals, $resMean);
         $ksRes = $this->kolmogorovSmirnovNormal($residuals, $resMean, $resSd);
         $swRes = $this->shapiroWilk($residuals);
-        $normPass = ($n <= 50 ? $swRes['sig'] : $ksRes['sig']) >= $alpha && $ksRes['sig'] >= $alpha;
+        $normPass = ($n <= 50 ? $swRes['sig'] : $ksRes['sig']) >= $alpha;
 
         $maxVif = max($vifs);
         $minTol = $maxVif > self::EPS ? (1.0 / $maxVif) : 0.0;
@@ -626,14 +626,15 @@ class StatisticsEngineService
         ];
 
         // 4 Grafik Asumsi Klasik & Regresi Gaya IBM SPSS
-        // 1. Standardized Predicted (ZPRED) & Standardized Residual (ZRESID)
+        // 1. Standardized Predicted (ZPRED) & Regression Standardized Residual (ZRESID = e_i / SEE setara IBM SPSS)
         $yHatMean = $this->mean($yHat);
         $yHatSd = $this->sampleStd($yHat, $yHatMean);
+        $zResidDenom = $see > self::EPS ? $see : $resSd;
         $zPred = [];
         $zResid = [];
         for ($i = 0; $i < $n; $i++) {
             $zPred[] = $yHatSd > self::EPS ? ($yHat[$i] - $yHatMean) / $yHatSd : 0.0;
-            $zResid[] = $resSd > self::EPS ? ($residuals[$i] - $resMean) / $resSd : 0.0;
+            $zResid[] = $zResidDenom > self::EPS ? ($residuals[$i] - $resMean) / $zResidDenom : 0.0;
         }
 
         // 1a. Normal P-P Plot of Regression Standardized Residual (SPSS: Expected vs Observed Cum Prob)
@@ -1538,30 +1539,133 @@ class StatisticsEngineService
         $totalCells = $rCount * $cCount;
         $lowPct = ($lowExpected / $totalCells) * 100.0;
 
+        $is2x2 = ($rCount === 2 && $cCount === 2);
+        $yatesChi2 = null;
+        $yatesP = null;
+        $fisherExactP = null;
+        $oddsRatio = null;
+        $orCiLow = null;
+        $orCiHigh = null;
+
+        if ($is2x2) {
+            $aCell = (int) ($obs[$rKeys[0]][$cKeys[0]] ?? 0);
+            $bCell = (int) ($obs[$rKeys[0]][$cKeys[1]] ?? 0);
+            $cCell = (int) ($obs[$rKeys[1]][$cKeys[0]] ?? 0);
+            $dCell = (int) ($obs[$rKeys[1]][$cKeys[1]] ?? 0);
+
+            // Continuity Correction (Yates) untuk tabel 2x2
+            $yatesSum = 0.0;
+            foreach ($rKeys as $rk) {
+                foreach ($cKeys as $ck) {
+                    $oVal = (float) ($obs[$rk][$ck] ?? 0);
+                    $eVal = ($rowSums[$rk] * $colSums[$ck]) / max(1, $nTotal);
+                    if ($eVal > self::EPS) {
+                        $yatesSum += pow(max(0.0, abs($oVal - $eVal) - 0.5), 2) / $eVal;
+                    }
+                }
+            }
+            $yatesChi2 = $yatesSum;
+            $yatesP = $this->chiSquareP($yatesChi2, 1.0);
+
+            // Exact 2-sided Hypergeometric Fisher's Exact Test (wajib di SPSS ketika tabel 2x2 memiliki Expected Count < 5)
+            $r1Sum = $aCell + $bCell;
+            $r2Sum = $cCell + $dCell;
+            $c1Sum = $aCell + $cCell;
+            $logFact = function (int $m): float {
+                return $m <= 1 ? 0.0 : $this->logGamma($m + 1.0);
+            };
+            $hyperProb = static function (int $x) use ($r1Sum, $r2Sum, $c1Sum, $nTotal, $logFact): float {
+                $bX = $r1Sum - $x;
+                $cX = $c1Sum - $x;
+                $dX = $r2Sum - $cX;
+                if ($x < 0 || $bX < 0 || $cX < 0 || $dX < 0) {
+                    return 0.0;
+                }
+                $lp = ($logFact($r1Sum) - $logFact($x) - $logFact($bX))
+                    + ($logFact($r2Sum) - $logFact($cX) - $logFact($dX))
+                    - ($logFact($nTotal) - $logFact($c1Sum) - $logFact($nTotal - $c1Sum));
+                return exp($lp);
+            };
+            $pObs = $hyperProb($aCell);
+            $minA = max(0, $c1Sum - $r2Sum);
+            $maxA = min($r1Sum, $c1Sum);
+            $pSum2Sided = 0.0;
+            for ($x = $minA; $x <= $maxA; $x++) {
+                $px = $hyperProb($x);
+                if ($px <= $pObs + 1e-12) {
+                    $pSum2Sided += $px;
+                }
+            }
+            $fisherExactP = min(1.0, max(0.0, $pSum2Sided));
+
+            // Odds Ratio (OR) + 95% CI (Haldane-Anscombe +0.5 jika ada sel 0)
+            $useHa = ($aCell === 0 || $bCell === 0 || $cCell === 0 || $dCell === 0);
+            $aa = $aCell + ($useHa ? 0.5 : 0.0);
+            $bb = $bCell + ($useHa ? 0.5 : 0.0);
+            $cc = $cCell + ($useHa ? 0.5 : 0.0);
+            $dd = $dCell + ($useHa ? 0.5 : 0.0);
+            if ($bb * $cc > self::EPS) {
+                $oddsRatio = ($aa * $dd) / ($bb * $cc);
+                $seLnOr = sqrt((1.0 / $aa) + (1.0 / $bb) + (1.0 / $cc) + (1.0 / $dd));
+                $orCiLow = exp(log(max(self::EPS, $oddsRatio)) - 1.959964 * $seLnOr);
+                $orCiHigh = exp(log(max(self::EPS, $oddsRatio)) + 1.959964 * $seLnOr);
+            }
+        }
+
+        $primaryPVal = ($is2x2 && $lowExpected > 0 && $fisherExactP !== null)
+            ? $fisherExactP
+            : (($is2x2 && $yatesP !== null) ? $yatesP : $pVal);
+        $primaryLabel = ($is2x2 && $lowExpected > 0 && $fisherExactP !== null)
+            ? 'Fisher\'s Exact Sig. (2-sided)'
+            : (($is2x2 && $yatesP !== null) ? 'Continuity Correction Sig.' : 'Asymp. Sig. (2-sided)');
+
+        $testRows = [
+            ['Pearson Chi-Square', $this->fmt($chi2, 3), $df, $this->fmtP($pVal), $pVal < $alpha ? 'Ada Hubungan Signifikan' : 'Tidak Ada Hubungan Signifikan'],
+        ];
+        if ($is2x2 && $yatesChi2 !== null && $yatesP !== null) {
+            $testRows[] = ['Continuity Correction (Yates 2×2)', $this->fmt($yatesChi2, 3), 1, $this->fmtP($yatesP), $yatesP < $alpha ? 'Ada Hubungan Signifikan' : 'Tidak Ada Hubungan Signifikan'];
+        }
+        if ($is2x2 && $fisherExactP !== null) {
+            $testRows[] = ['Fisher\'s Exact Test (Exact Sig. 2-sided)', '-', '-', $this->fmtP($fisherExactP), ($fisherExactP < $alpha ? 'Ada Hubungan Signifikan' : 'Tidak Ada Hubungan Signifikan') . ($lowExpected > 0 ? ' (Acuan Utama E < 5)' : '')];
+        }
+        if ($is2x2 && $oddsRatio !== null && $orCiLow !== null && $orCiHigh !== null) {
+            $testRows[] = ['Odds Ratio (OR) & 95% CI', $this->fmt($oddsRatio, 3) . " ({$this->fmt($orCiLow, 3)}–{$this->fmt($orCiHigh, 3)})", '-', '-', $oddsRatio > 1.0 ? 'Faktor Risiko / Asosiasi Positif' : 'Faktor Protektif / Asosiasi Negatif'];
+        }
+        $testRows[] = ['Cramer\'s V (Kekuatan Asosiasi)', $this->fmt($cramerV, 3), '-', $this->fmtP($pVal), $this->correlationStrength($cramerV)];
+        $testRows[] = ['Contingency Coefficient', $this->fmt($contCoef, 3), '-', $this->fmtP($pVal), '-'];
+
+        $conclusions = [
+            "Pearson Chi-Square = {$this->fmt($chi2, 3)} (df = {$df}) dengan {$this->fmtSigClause($pVal, 'Asymp. Sig.')}"
+            . ($is2x2 && $yatesChi2 !== null ? "; Continuity Correction (Yates) = {$this->fmt($yatesChi2, 3)} (Sig. = {$this->fmtP($yatesP)})" : '')
+            . ($is2x2 && $fisherExactP !== null ? "; Fisher's Exact Test (2-sided) p = {$this->fmtP($fisherExactP)}" : '')
+            . " (" . ($primaryPVal < $alpha ? "terdapat hubungan yang signifikan antara {$catA} dan {$catB})." : "tidak terdapat hubungan yang signifikan antara {$catA} dan {$catB})."),
+            "Nilai Cramer's V sebesar {$this->fmt($cramerV, 3)} menunjukkan kekuatan asosiasi kategori '{$this->correlationStrength($cramerV)}'"
+            . ($is2x2 && $oddsRatio !== null ? " dengan Odds Ratio (OR) = {$this->fmt($oddsRatio, 3)} (95% CI: {$this->fmt($orCiLow, 3)}–{$this->fmt($orCiHigh, 3)})." : '.'),
+        ];
+        if ($is2x2 && $lowExpected > 0) {
+            $conclusions[] = "Catatan Metodologis SPSS: Karena tabel 2×2 memiliki {$lowExpected} sel dengan Expected Count < 5 ({$this->fmt($lowPct, 1)}%), pengambilan keputusan hipotesis wajib mengacu pada Fisher's Exact Test (p = {$this->fmtP($fisherExactP)}).";
+        }
+
         return [
             'title' => 'Uji Chi-Square (χ²) Independensi & Tabulasi Silang (Crosstab)',
             'subtitle' => "Hubungan Kategorik: {$catA} × {$catB} (N = {$nTotal})",
             'highlights' => [
                 ['label' => 'Pearson Chi-Square (χ²)', 'value' => $this->fmt($chi2, 3), 'tone' => 'blue'],
-                ['label' => 'Asymp. Sig. (2-sided)', 'value' => $this->fmtP($pVal), 'tone' => $pVal < $alpha ? 'emerald' : 'amber'],
+                ['label' => $primaryLabel, 'value' => $this->fmtP($primaryPVal), 'tone' => $primaryPVal < $alpha ? 'emerald' : 'amber'],
                 ['label' => 'Derajat Bebas (df)', 'value' => (string) $df, 'tone' => 'slate'],
-                ['label' => 'Cramer\'s V', 'value' => $this->fmt($cramerV, 3), 'tone' => 'slate'],
+                ['label' => $is2x2 && $oddsRatio !== null ? 'Odds Ratio (OR)' : 'Cramer\'s V', 'value' => $is2x2 && $oddsRatio !== null ? $this->fmt($oddsRatio, 3) : $this->fmt($cramerV, 3), 'tone' => 'slate'],
             ],
             'tables' => [
                 [
                     'title' => "Tabel 1. Crosstabulation ({$catA} × {$catB}) — Observed (Expected)",
                     'headers' => array_merge([$catA], $cKeys, ['Total']),
                     'rows' => $crossRows,
-                    'footnote' => "{$lowExpected} sel ({$this->fmt($lowPct, 1)}%) memiliki expected count < 5. Minimum expected count = {$this->fmt($minExpected, 2)}.",
+                    'footnote' => "{$lowExpected} sel ({$this->fmt($lowPct, 1)}%) memiliki expected count < 5. Minimum expected count = {$this->fmt($minExpected, 2)}." . ($is2x2 && $lowExpected > 0 ? " Gunakan baris Fisher's Exact Test pada Tabel 2." : ''),
                 ],
                 [
                     'title' => 'Tabel 2. Chi-Square Tests & Symmetric Measures',
-                    'headers' => ['Statistik Uji', 'Value', 'df', 'Asymp. Sig. (2-sided)', 'Keputusan'],
-                    'rows' => [
-                        ['Pearson Chi-Square', $this->fmt($chi2, 3), $df, $this->fmtP($pVal), $pVal < $alpha ? 'Ada Hubungan Signifikan' : 'Tidak Ada Hubungan Signifikan'],
-                        ['Cramer\'s V (Kekuatan Asosiasi)', $this->fmt($cramerV, 3), '-', $this->fmtP($pVal), $this->correlationStrength($cramerV)],
-                        ['Contingency Coefficient', $this->fmt($contCoef, 3), '-', $this->fmtP($pVal), '-'],
-                    ],
+                    'headers' => ['Statistik Uji', 'Value', 'df', 'Sig. (2-sided)', 'Keputusan'],
+                    'rows' => $testRows,
                 ],
             ],
             'chart' => [
@@ -1571,16 +1675,19 @@ class StatisticsEngineService
                 'values' => array_values($rowSums),
                 'y_label' => 'Frekuensi (N)',
             ],
-            'conclusions' => [
-                "Pearson Chi-Square = {$this->fmt($chi2, 3)} (df = {$df}) dengan {$this->fmtSigClause($pVal, 'Asymp. Sig.')} (" . ($pVal < $alpha ? "terdapat hubungan yang signifikan antara {$catA} dan {$catB})." : "tidak terdapat hubungan yang signifikan antara {$catA} dan {$catB})."),
-                "Nilai Cramer's V sebesar {$this->fmt($cramerV, 3)} menunjukkan kekuatan asosiasi kategori '{$this->correlationStrength($cramerV)}'.",
-            ],
+            'conclusions' => $conclusions,
             'project_autofill' => [
-                'metode' => 'Uji Chi-Square Independensi & Crosstabulation (Setara IBM SPSS)',
+                'metode' => $is2x2 && $lowExpected > 0
+                    ? 'Uji Chi-Square Crosstabulation & Fisher\'s Exact Test (Setara IBM SPSS)'
+                    : 'Uji Chi-Square Independensi & Crosstabulation (Setara IBM SPSS)',
                 'sampel' => "{$nTotal} Observasi ({$catA} × {$catB})",
-                'rumus' => 'χ² = Σ[(O - E)² / E]; df = (r-1)(c-1); Cramer\'s V = √[χ² / (N * min(r-1, c-1))]',
-                'metrik' => "Pearson Chi-Square = {$this->fmt($chi2, 3)} (df = {$df}, {$this->fmtSigClause($pVal, 'Asymp. Sig.')}), Cramer's V = {$this->fmt($cramerV, 3)}, Contingency Coefficient = {$this->fmt($contCoef, 3)}.",
-                'evaluasi' => 'Uji Chi-Square (Signifikan jika Asymp. Sig. < ' . number_format($alpha, 2) . ') & Syarat Expected Count < 5 maksimal 20% sel',
+                'rumus' => 'χ² = Σ[(O - E)² / E]; df = (r-1)(c-1); Cramer\'s V = √[χ² / (N * min(r-1, c-1))]' . ($is2x2 ? '; OR = (a·d)/(b·c)' : ''),
+                'metrik' => "Pearson Chi-Square = {$this->fmt($chi2, 3)} (df = {$df}, {$this->fmtSigClause($pVal, 'Asymp. Sig.')})"
+                    . ($is2x2 && $yatesChi2 !== null ? ", Yates Continuity Correction = {$this->fmt($yatesChi2, 3)} (Sig. = {$this->fmtP($yatesP)})" : '')
+                    . ($is2x2 && $fisherExactP !== null ? ", Fisher's Exact p = {$this->fmtP($fisherExactP)}" : '')
+                    . ($is2x2 && $oddsRatio !== null ? ", OR = {$this->fmt($oddsRatio, 3)} (95% CI: {$this->fmt($orCiLow, 3)}–{$this->fmt($orCiHigh, 3)})" : '')
+                    . ", Cramer's V = {$this->fmt($cramerV, 3)}.",
+                'evaluasi' => 'Uji Chi-Square / Fisher\'s Exact (Signifikan jika p < ' . number_format($alpha, 2) . ') & Syarat Expected Count < 5 maksimal 20% sel',
             ],
         ];
     }

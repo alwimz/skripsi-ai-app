@@ -1,0 +1,495 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\GeneratorController;
+use App\Models\Project;
+use App\Models\User;
+use App\Services\BillingService;
+use App\Services\StatisticsEngineService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use ReflectionMethod;
+use Tests\TestCase;
+use ZipArchive;
+
+class AuditUpgradesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_safe_strip_html_tags_preserves_clinical_and_statistical_inequalities(): void
+    {
+        $raw = '<p>Tekanan darah sistolik <90 mmHg, kadar albumin <3,5 g/dL, serta nilai p <0,05 dan p < 0,001 menunjukkan hubungan bermakna.</p><script>alert(1)</script>';
+        $cleaned = GeneratorController::safeStripHtmlTags($raw);
+
+        $this->assertStringContainsString('<90 mmHg', $cleaned);
+        $this->assertStringContainsString('<3,5 g/dL', $cleaned);
+        $this->assertStringContainsString('<0,05', $cleaned);
+        $this->assertStringNotContainsString('<p>', $cleaned);
+        $this->assertStringNotContainsString('<script>', $cleaned);
+    }
+
+    public function test_farmasi_accidental_qualitative_mismatch_normalizes_and_uses_non_it_rectangular_diagram(): void
+    {
+        $judul = 'Kombinasi NLR dan Skor CURB-65 sebagai Prediktor Mortalitas Pasien Pneumonia Komunitas';
+        $normalized = GeneratorController::normalizeAccidentalMethodMismatch(
+            'S1 Farmasi',
+            $judul,
+            'Kualitatif (Studi Kasus / Deskriptif)'
+        );
+
+        $this->assertStringContainsString('Observasional Analitik', $normalized);
+        $this->assertFalse(GeneratorController::isEngineeringOrItFlowchartDomain('S1 Farmasi', $judul, $normalized));
+        $this->assertTrue(GeneratorController::isEngineeringOrItFlowchartDomain('Teknik Informatika', 'Klasifikasi Citra Daun Padi Menggunakan CNN', 'R&D / Sistem IT'));
+
+        $rawNodes = [
+            'Mulai',
+            'Pengumpulan Data Rekam Medis Pasien CAP',
+            'Pemeriksaan Nilai NLR dan Skor CURB-65',
+            'Uji Hipotesis Signifikan?',
+            'Selesai',
+        ];
+        $ctrl = app(GeneratorController::class);
+        $rmPrep = new ReflectionMethod($ctrl, 'prepareAcademicDiagramNodes');
+        $rmPrep->setAccessible(true);
+        [$cleanNodes, $decisionIdx] = $rmPrep->invoke($ctrl, $rawNodes, false, false);
+
+        $this->assertNotContains('Mulai', $cleanNodes);
+        $this->assertNotContains('Selesai', $cleanNodes);
+        $this->assertSame(-1, $decisionIdx);
+    }
+
+    public function test_journal_query_preserves_short_medical_and_tech_acronyms(): void
+    {
+        $ctrl = app(GeneratorController::class);
+        $rm = new ReflectionMethod($ctrl, 'buildJournalSearchQuery');
+        $rm->setAccessible(true);
+
+        $q = $rm->invoke($ctrl, 'Kombinasi NLR dan Skor CURB-65 sebagai Prediktor Mortalitas Pasien Pneumonia Komunitas', 6);
+        $this->assertStringContainsString('NLR', $q);
+        $this->assertStringContainsString('CURB-65', $q);
+        $this->assertStringContainsString('Pneumonia', $q);
+    }
+
+    public function test_all_campus_subchapter_numbering_formats_and_page_number_positions_work_in_docx(): void
+    {
+        $user = User::factory()->create(['plan_code' => 'free']);
+        app(BillingService::class)->activatePackageForUser($user, 'starter');
+        $user->refresh();
+
+        // Buat proyek dengan format Sulsel: Penomoran A., Spasi 2.0, Posisi Bawah Tengah, Romawi Kecil + Arab
+        $res = $this->actingAs($user)->post('/project/start', [
+            'judul' => 'Pengaruh Kualitas Pelayanan Kefarmasian terhadap Kepuasan Pasien Rawat Jalan di Puskesmas Tamalanrea Makassar',
+            'prodi' => 'S1 Farmasi',
+            'kampus' => 'Universitas Hasanuddin',
+            'fakultas' => 'Fakultas Farmasi',
+            'metode_penelitian' => 'Kuantitatif',
+            'sumber_referensi' => ['Umum', 'Terindeks Sinta'],
+            'format_nomor' => 'A.',
+            'line_spacing' => '2.0',
+            'posisi_nomor_halaman' => 'bawah_tengah',
+            'format_nomor_halaman' => 'romawi_kecil_arab',
+        ]);
+
+        $project = Project::where('user_id', $user->id)->latest('id')->firstOrFail();
+        $res->assertRedirect(route('app.index', ['id' => $project->id]));
+
+        $meta = json_decode((string) $project->citation_validation, true);
+        $this->assertSame('A.', $meta['format_nomor']);
+        $this->assertSame('bawah_tengah', $meta['posisi_nomor_halaman']);
+        $this->assertSame('2.0', $meta['doc_format']['line_spacing']);
+
+        // Uji konversi otomatis 1.1 -> A. pada enforceChapterQualityAutomatically
+        $ctrl = app(GeneratorController::class);
+        $enforce = new ReflectionMethod($ctrl, 'enforceChapterQualityAutomatically');
+        $enforce->setAccessible(true);
+        $sampleBab1 = "1.1 Latar Belakang Masalah\nTekanan darah <90 mmHg dan nilai *cross-sectional* diuji pada p <0,05 (Tomlinson, 2014; Marlina, 2024).\n\n1.2 Rumusan Masalah\n1. Bagaimana pengaruh pelayanan terhadap kepuasan pasien?";
+        $converted = $enforce->invoke($ctrl, $sampleBab1, 'bab1', $project);
+
+        $this->assertStringContainsString('A. Latar Belakang Masalah', $converted);
+        $this->assertStringContainsString('B. Rumusan Masalah', $converted);
+
+        $project->is_full_unlocked = true;
+        $project->bab1_content = $converted;
+        $project->daftar_pustaka = "MALIK, S. H. S. (2024). Hubungan nilai neutrofil limfosit rasio pasien pneumonia. *Jurnal Penyakit Dalam Indonesia*, *13*(1), 32-40. https://doi.org/10.7454/jpdi.v13i1.1714";
+        $project->save();
+
+        // Download DOCX & inspeksi XML internal
+        $dl = $this->actingAs($user)->post(route('app.downloadDocx', ['id' => $project->id]), [
+            'page_num_position' => 'bawah_tengah',
+            'page_num_format' => 'romawi_kecil_arab',
+            'line_spacing' => '2.0',
+        ]);
+        $dl->assertOk();
+        $docxPath = $dl->getFile()->getPathname();
+
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($docxPath) === true);
+        $docXml = (string) $zip->getFromName('word/document.xml');
+        $zip->close();
+
+        // Tanda <90 mmHg dan <0,05 TIDAK terpotong, *cross-sectional* & nama jurnal ter-render miring (<w:i w:val="1"/>), MALIK jadi Malik, spasi 2.0 (w:line="480"), dan tidak ada oddPage blank break
+        $this->assertStringContainsString('&lt;90 mmHg', $docXml);
+        $this->assertStringContainsString('&lt;0,05', $docXml);
+        $this->assertStringContainsString('cross-sectional', $docXml);
+        $this->assertStringContainsString('<w:i w:val="1"/>', $docXml);
+        $this->assertStringContainsString('Jurnal Penyakit Dalam Indonesia', $docXml);
+        $this->assertStringContainsString('Malik, S. H. S.', $docXml);
+        $this->assertStringNotContainsString('MALIK, S. H. S.', $docXml);
+        $this->assertStringContainsString('w:line="480"', $docXml);
+        $this->assertStringContainsString('w:fmt="lowerRoman" w:start="2"', $docXml);
+        $this->assertStringContainsString('w:fmt="decimal" w:start="1"', $docXml);
+        $this->assertStringNotContainsString('w:val="oddPage"', $docXml);
+        // Karena posisi bawah_tengah untuk semua halaman, tidak ada titlePg (differentFirstPageHeaderFooter)
+        $this->assertStringNotContainsString('<w:titlePg', $docXml);
+
+        // Uji mode kampus kedua: Awal Bab Bawah Tengah + Lanjutan Kanan Atas & Romawi Kapital (II, III)
+        $dlHybrid = $this->actingAs($user)->post(route('app.downloadDocx', ['id' => $project->id]), [
+            'page_num_position' => 'awal_bawah_lanjutan_kanan_atas',
+            'page_num_format' => 'romawi_besar_arab',
+            'line_spacing' => '1.5',
+        ]);
+        $dlHybrid->assertOk();
+        $zip2 = new ZipArchive();
+        $this->assertTrue($zip2->open($dlHybrid->getFile()->getPathname()) === true);
+        $docXml2 = (string) $zip2->getFromName('word/document.xml');
+        $zip2->close();
+        $this->assertStringContainsString('w:fmt="upperRoman" w:start="2"', $docXml2);
+        $this->assertStringContainsString('<w:titlePg', $docXml2);
+    }
+
+    public function test_free_user_cannot_bypass_bab2_via_save_chapter_and_sync_state_supports_known_hash(): void
+    {
+        $freeUser = User::factory()->create([
+            'plan_code' => 'free',
+        ]);
+        $project = Project::create([
+            'user_id' => $freeUser->id,
+            'judul' => 'Analisis Pengaruh Motivasi Belajar terhadap Prestasi Akademik Siswa',
+            'prodi' => 'Pendidikan Ekonomi',
+            'metode_penelitian' => 'Kuantitatif',
+            'bab1_content' => '1.1 Latar Belakang Masalah' . "\n" . str_repeat('Paragraf akademik teruji (Santoso, 2024). ', 10),
+        ]);
+
+        // Free user boleh simpan editan Bab I, tapi ditolak 402 jika mencoba menyuntikkan Bab II
+        $okBab1 = $this->actingAs($freeUser)->postJson("/project/{$project->id}/save-chapter", [
+            'chapter' => 'bab1',
+            'content' => $project->bab1_content,
+        ]);
+        $okBab1->assertOk();
+
+        $blockedBab2 = $this->actingAs($freeUser)->postJson("/project/{$project->id}/save-chapter", [
+            'chapter' => 'bab2',
+            'content' => '2.1 Landasan Teori suntikan manual.',
+        ]);
+        $blockedBab2->assertStatus(402);
+
+        // Sync-state awal mengembalikan state_hash, dan panggilan berikutnya dengan known_hash mengembalikan 'unchanged' ringan
+        $sync1 = $this->actingAs($freeUser)->getJson("/project/{$project->id}/sync-state");
+        $sync1->assertOk()->assertJson(['status' => 'success']);
+        $hash = $sync1->json('state_hash');
+        $this->assertNotEmpty($hash);
+
+        $sync2 = $this->actingAs($freeUser)->getJson("/project/{$project->id}/sync-state?known_hash={$hash}");
+        $sync2->assertOk()->assertJson([
+            'status' => 'unchanged',
+            'state_hash' => $hash,
+        ]);
+    }
+
+    public function test_statistics_2x2_chisquare_includes_yates_fisher_exact_and_odds_ratio(): void
+    {
+        $engine = app(StatisticsEngineService::class);
+        $columns = ['Kelompok_NLR', 'Luaran_Klinis'];
+        $rows = [
+            ['Kelompok_NLR' => 'Tinggi', 'Luaran_Klinis' => 'Meninggal'],
+            ['Kelompok_NLR' => 'Tinggi', 'Luaran_Klinis' => 'Meninggal'],
+            ['Kelompok_NLR' => 'Tinggi', 'Luaran_Klinis' => 'Meninggal'],
+            ['Kelompok_NLR' => 'Tinggi', 'Luaran_Klinis' => 'Meninggal'],
+            ['Kelompok_NLR' => 'Tinggi', 'Luaran_Klinis' => 'Hidup'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Meninggal'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Hidup'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Hidup'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Hidup'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Hidup'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Hidup'],
+            ['Kelompok_NLR' => 'Rendah', 'Luaran_Klinis' => 'Hidup'],
+        ];
+
+        $res = $engine->analyze($columns, $rows, 'chisquare', [
+            'cat_a' => 'Kelompok_NLR',
+            'cat_b' => 'Luaran_Klinis',
+            'alpha' => 0.05,
+        ]);
+
+        $table2Rows = $res['tables'][1]['rows'] ?? [];
+        $statNames = implode(' | ', array_column($table2Rows, 0));
+        $this->assertStringContainsString('Continuity Correction (Yates', $statNames);
+        $this->assertStringContainsString("Fisher's Exact Test", $statNames);
+        $this->assertStringContainsString('Odds Ratio (OR)', $statNames);
+    }
+
+    public function test_english_translation_and_multi_citation_preservation(): void
+    {
+        $en = GeneratorController::translateAcademicIndonesianToEnglish(
+            'Implementasi Strategi Pembelajaran Berdiferensiasi pada Mata Pelajaran Pendidikan Agama Islam'
+        );
+        $this->assertStringContainsString('Differentiated Instruction', $en);
+        $this->assertStringContainsString('Islamic Religious Education', $en);
+
+        $ctrl = app(GeneratorController::class);
+        $ext = new ReflectionMethod($ctrl, 'extractInTextCitations');
+        $ext->setAccessible(true);
+        $cites = $ext->invoke($ctrl, 'Strategi ini mengacu pada teori diferensiasi (Tomlinson, 2014; Marlina, 2019, hlm. 42) dan pedoman klinis (Lim et al., 2003).');
+        $joined = implode(' | ', $cites);
+        $this->assertStringContainsString('Tomlinson', $joined);
+        $this->assertStringContainsString('Marlina', $joined);
+        $this->assertStringContainsString('Lim', $joined);
+
+        $cleanDp = new ReflectionMethod($ctrl, 'cleanDaftarPustaka');
+        $cleanDp->setAccessible(true);
+        $dpOut = $cleanDp->invoke(
+            $ctrl,
+            "Tomlinson, C. A. (2014). *The differentiated classroom: Responding to the needs of all learners*. ASCD.\nMarlina. (2019). *Panduan pelaksanaan model pembelajaran berdiferensiasi di sekolah inklusif*. UNP Press.\nFiktifLama, A. (2012). Buku tidak dikutip. Penerbit.",
+            '2023',
+            'APA 7th',
+            $cites
+        );
+        // Karya klasik yang benar-benar dikutip dalam naskah (Tomlinson 2014 & Marlina 2019) TIDAK dihapus, sedangkan karya lama yang tidak dikutip tetap disaring
+        $this->assertStringContainsString('Tomlinson, C. A. (2014)', $dpOut);
+        $this->assertStringContainsString('Marlina. (2019)', $dpOut);
+        $this->assertStringNotContainsString('FiktifLama', $dpOut);
+    }
+
+    public function test_all_views_render_cleanly_inline_javascript_has_zero_syntax_errors_and_pdf_exports(): void
+    {
+        $user = User::factory()->create(['plan_code' => 'free']);
+        app(BillingService::class)->activatePackageForUser($user, 'starter');
+        $user->refresh();
+
+        $project = Project::create([
+            'user_id' => $user->id,
+            'judul' => 'Kombinasi NLR dan Skor CURB-65 sebagai Prediktor Mortalitas Pasien Pneumonia Komunitas',
+            'prodi' => 'S1 Farmasi',
+            'metode_penelitian' => 'Observasional Analitik (Cross-Sectional / Kohort / Klinis)',
+            'is_full_unlocked' => true,
+            'bab1_content' => "A. Latar Belakang Masalah\nPasien dengan tekanan darah <90 mmHg dianalisis menggunakan desain *cross-sectional* (Aini et al., 2024).\n\nB. Rumusan Masalah\n1. Apakah kombinasi NLR dan skor CURB-65 berhubungan signifikan terhadap mortalitas?",
+            'bab2_content' => "A. Landasan Teori\nTabel 2.1 Penelitian Terdahulu\n| No | Peneliti | Judul | Metode | Hasil |\n|---|---|---|---|---|\n| 1 | Aini et al. (2024) | Pneumonia Komunitas | Kohort | p < 0,05 |",
+            'bab3_content' => "A. Desain Penelitian\nGambar 3.1 Bagan Alur Prosedur Penelitian\n```\n[Perizinan Etik RS]\n↓\n[Pengambilan Rekam Medis Pasien CAP]\n↓\n[Analisis ROC dan Regresi Logistik]\n```",
+            'daftar_pustaka' => "Aini, N., & Riyatno, I. (2024). Pneumonia komunitas. *Jurnal Kesehatan*, *2*(1), 51-62. https://doi.org/10.20885/bikkm.vol2",
+            'citation_validation' => json_encode([
+                'kampus' => 'Universitas Hasanuddin',
+                'fakultas' => 'Fakultas Farmasi',
+                'format_nomor' => 'A.',
+                'posisi_nomor_halaman' => 'bawah_tengah',
+                'format_nomor_halaman' => 'romawi_kecil_arab',
+                'doc_format' => [
+                    'font' => 'times',
+                    'line_spacing' => '2.0',
+                    'page_num_position' => 'bawah_tengah',
+                    'page_num_format' => 'romawi_kecil_arab',
+                    'top' => '4', 'left' => '4', 'bottom' => '3', 'right' => '3',
+                ],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+
+        // 1. Render halaman publik & terautentikasi utama
+        $this->get('/')->assertOk();
+        $this->get('/login')->assertOk();
+        $this->get('/register')->assertOk();
+        $paketHtml = $this->actingAs($user)->get(route('billing.plans'))->assertOk()->getContent();
+        $preGenHtml = $this->actingAs($user)->get(route('app.create'))->assertOk()->getContent();
+        $genHtml = $this->actingAs($user)->get(route('app.index', ['id' => $project->id]))->assertOk()->getContent();
+        $toolsHtml = $this->actingAs($user)->get(route('tools.hub'))->assertOk()->getContent();
+
+        // 2. Ekstrak seluruh inline <script> dari Blade yang sudah ter-render dan uji syntax JavaScript via node --check
+        $nodeBin = trim((string) shell_exec('command -v node 2>/dev/null'));
+        if ($nodeBin !== '') {
+            $pagesToCheckJs = [
+                'billing.plans' => $paketHtml,
+                'pre_generator' => $preGenHtml,
+                'generator' => $genHtml,
+                'tools' => $toolsHtml,
+            ];
+            foreach ($pagesToCheckJs as $pageName => $html) {
+                if (preg_match_all('#<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)</script>#i', (string) $html, $matches)) {
+                    foreach ($matches[1] as $idx => $jsCode) {
+                        $trimJs = trim($jsCode);
+                        if ($trimJs === '' || str_starts_with($trimJs, '{')) {
+                            continue; // lewati JSON-LD schema
+                        }
+                        $tmpJs = sys_get_temp_dir() . "/skripsi_js_audit_{$pageName}_{$idx}.js";
+                        file_put_contents($tmpJs, $trimJs);
+                        $out = [];
+                        $exitCode = 0;
+                        exec(escapeshellarg($nodeBin) . ' --check ' . escapeshellarg($tmpJs) . ' 2>&1', $out, $exitCode);
+                        @unlink($tmpJs);
+                        $this->assertSame(0, $exitCode, "JS syntax error on {$pageName} script #{$idx}:\n" . implode("\n", $out));
+                    }
+                }
+            }
+        }
+
+        // 3. Verifikasi ekspor PDF penuh (2-pass Dompdf TOC + penomoran bawah_tengah + diagram non-IT + tabel 3 garis)
+        ob_start();
+        $pdfRes = $this->actingAs($user)->post(route('project.download.pdf', ['id' => $project->id]), [
+            'page_num_position' => 'bawah_tengah',
+            'page_num_format' => 'romawi_kecil_arab',
+            'line_spacing' => '2.0',
+        ]);
+        $streamedBytes = (string) ob_get_clean();
+        $pdfRes->assertOk();
+        $pdfBody = $streamedBytes !== '' ? $streamedBytes : (string) $pdfRes->getContent();
+        $this->assertStringStartsWith('%PDF-', $pdfBody);
+        $this->assertGreaterThan(2500, strlen($pdfBody));
+    }
+
+    public function test_flowchart_parity_multiline_boxes_blue_multicitations_and_english_abstract(): void
+    {
+        $itTitle = 'Pengembangan Modul Klasifikasi Multikelas Komentar TikTok terhadap Produk Kosmetik Lokal dengan Algoritma Naive Bayes pada Aplikasi Berbasis Web';
+
+        // 1. Koreksi metode default "Kuantitatif (Survei / Regresi)" pada judul algoritma klasifikasi agar Bab I & Bab V bebas halusinasi regresi responden
+        $normalizedMethod = GeneratorController::normalizeAccidentalMethodMismatch(
+            'Teknik Informatika',
+            $itTitle,
+            'Kuantitatif (Survei / Regresi)'
+        );
+        $this->assertStringContainsString('Machine Learning', $normalizedMethod);
+        $this->assertTrue(GeneratorController::isEngineeringOrItFlowchartDomain('Pendidikan Teknik Informatika', $itTitle, $normalizedMethod));
+        $this->assertFalse(GeneratorController::isEngineeringOrItFlowchartDomain('Pendidikan Agama Islam', 'Strategi Guru PAI dalam Membentuk Akhlak Siswa', 'Kualitatif'));
+
+        // 2. Terjemahan judul ABSTRACT Bahasa Inggris alami & kata kunci multi-kata utuh
+        $enTitle = GeneratorController::translateAcademicIndonesianToEnglish($itTitle);
+        $this->assertStringContainsString('Development of a Multiclass Classification Module', $enTitle);
+        $this->assertStringContainsString('TikTok Comments', $enTitle);
+        $this->assertStringContainsString('Local Cosmetic Products', $enTitle);
+        $this->assertStringContainsString('Using the Naive Bayes Algorithm', $enTitle);
+        $this->assertStringContainsString('Web-Based Application', $enTitle);
+        $this->assertStringNotContainsString('Aplikasi', $enTitle);
+
+        $user = User::factory()->create(['plan_code' => 'free']);
+        app(BillingService::class)->activatePackageForUser($user, 'starter');
+        $user->refresh();
+        $project = Project::create([
+            'user_id' => $user->id,
+            'is_full_unlocked' => true,
+            'judul' => $itTitle,
+            'prodi' => 'Teknik Informatika',
+            'metode_penelitian' => 'Kuantitatif (Survei / Regresi)',
+            'bab1_content' => "1.1 Latar Belakang Masalah\nKomentar TikTok dapat diklasifikasikan secara otomatis (Nasution & Sriani, 2026; Yusra & Putri, 2026). Nasution dan Sriani (2026) menegaskan pentingnya normalisasi slang.",
+            'bab2_content' => "2.1 Landasan Teori\nTeori Naive Bayes (Manning et al., 2008).\n\nTabel 2.1 Sintesis Penelitian Terdahulu\n| No | Peneliti & Tahun | Judul |\n|---|---|---|\n| 1 | Putra & Sari, 2025 | Klasifikasi Kosmetik |\n\nGambar 2.1 Bagan Kerangka Pemikiran\n```\n[Permasalahan Empiris: Volume komentar TikTok produk kosmetik lokal\nyang besar dan tidak dapat dipantau secara manual]\n↓\n[Landasan Teoretis: Pra-pemrosesan teks bahasa gaul,\npembobotan TF-IDF, dan teorema Multinomial Naive Bayes]\n↓\n[Pengembangan Modul: Implementasi pipeline klasifikasi empat kelas\npada aplikasi berbasis web]\n↓\n[Evaluasi Kinerja: Pengujian Confusion Matrix (akurasi, presisi, recall,\nF1-score) serta pengujian Black-Box]\n↓\n[Luaran Penelitian: Modul klasifikasi komentar TikTok yang akurat\ndan siap digunakan pelaku usaha kosmetik lokal]\n```",
+            'bab3_content' => "3.1 Desain Penelitian\nProsedur ini menguji hipotesis yang telah dirumuskan pada Bab II.\n\nGambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian\n```\n[Mulai]\n↓\n[Pengumpulan Dataset Komentar TikTok Produk Kosmetik Lokal]\n↓\n[Pra-Pemrosesan Data (Case Folding, Cleaning, Stemming)]\n↓\n[Pembagian Data Latih 80% dan Data Uji 20%]\n↓\n[Pengujian Black-Box Valid?]\n↓\n[Evaluasi Confusion Matrix]\n↓\n[Selesai]\n```",
+            'bab4_content' => "4.1 Hasil Pengujian\nDataset final melibatkan 1.200 komentar TikTok. Model Multinomial Naive Bayes mencapai akurasi keseluruhan sebesar 86,25% pada data uji.",
+            'bab5_content' => "5.1 Kesimpulan\n1. Model mencapai akurasi 86,25%.",
+        ]);
+
+        $ctrl = app(GeneratorController::class);
+
+        // 3. Verifikasi kata kunci multi-kata di buildDynamicAbstrakData
+        $refAbstrak = new \ReflectionMethod($ctrl, 'buildDynamicAbstrakData');
+        $refAbstrak->setAccessible(true);
+        $absData = $refAbstrak->invoke($ctrl, $project);
+        $this->assertStringContainsString('Klasifikasi Multikelas', $absData['id_keywords']);
+        $this->assertStringContainsString('Komentar TikTok', $absData['id_keywords']);
+        $this->assertStringContainsString('Multiclass Classification', $absData['en_keywords']);
+
+        // 4. Verifikasi Gambar 2.1 (10 baris terbungkus -> tetap 5 kotak utuh!) & Gambar 3.1 (menyebut "Bab II" di narasi Bab III -> tetap isFramework = false!)
+        $refExtractNodes = new \ReflectionMethod($ctrl, 'extractCleanFlowchartNodes');
+        $refExtractNodes->setAccessible(true);
+        $refDetectFw = new \ReflectionMethod($ctrl, 'detectIsFrameworkDiagram');
+        $refDetectFw->setAccessible(true);
+
+        preg_match('/```\n([\s\S]*?)\n```/', (string) $project->bab2_content, $mB2Code);
+        $b2Nodes = $refExtractNodes->invoke($ctrl, $mB2Code[1]);
+        $this->assertCount(5, $b2Nodes);
+        $this->assertTrue($refDetectFw->invoke($ctrl, (string) $project->bab2_content, $mB2Code[1], 'Gambar 2.1 Bagan Kerangka Pemikiran', $b2Nodes));
+
+        preg_match('/```\n([\s\S]*?)\n```/', (string) $project->bab3_content, $mB3Code);
+        $b3Nodes = $refExtractNodes->invoke($ctrl, $mB3Code[1]);
+        $this->assertCount(7, $b3Nodes);
+        $this->assertFalse($refDetectFw->invoke($ctrl, (string) $project->bab3_content, $mB3Code[1], 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian', $b3Nodes));
+
+        // 5. Verifikasi ketebalan garis miring jajar genjang & belah ketupat pada PNG Word (.docx)
+        $refPng = new \ReflectionMethod($ctrl, 'buildFlowchartWordPng');
+        $refPng->setAccessible(true);
+        $pngInfo = $refPng->invoke($ctrl, $b3Nodes, false, true);
+        $this->assertIsArray($pngInfo);
+        $this->assertFileExists($pngInfo['path']);
+        $im = imagecreatefrompng($pngInfo['path']);
+        $this->assertNotFalse($im);
+        $this->assertSame(1400, imagesx($im));
+        // Scan baris tengah jajar genjang (sekitar y ~ 160..240 px pada output 2.5x) di sisi kiri miring: pastikan terdapat minimal 3 piksel gelap berurutan (bukan garis tipis 1px pudar!)
+        $maxConsecutiveDark = 0;
+        for ($scanY = 140; $scanY <= 230; $scanY += 5) {
+            $curDark = 0;
+            for ($scanX = 180; $scanX <= 360; $scanX++) {
+                $rgb = imagecolorat($im, $scanX, $scanY);
+                $r = ($rgb >> 16) & 0xFF;
+                if ($r < 110) {
+                    $curDark++;
+                    $maxConsecutiveDark = max($maxConsecutiveDark, $curDark);
+                } else {
+                    $curDark = 0;
+                }
+            }
+        }
+        imagedestroy($im);
+        @unlink($pngInfo['path']);
+        $this->assertGreaterThanOrEqual(3, $maxConsecutiveDark, 'Garis miring jajar genjang PNG Word harus tebal & hitam pekat (>= 3px pada skala 2.5x).');
+
+        // 6. Verifikasi ekstraksi & deduplikasi sitasi ('dan' vs '&' + kolom Tabel 2.1)
+        $refCit = new \ReflectionMethod($ctrl, 'extractInTextCitations');
+        $refCit->setAccessible(true);
+        $cits = $refCit->invoke($ctrl, $project->bab1_content . "\n" . $project->bab2_content);
+        $this->assertContains('Nasution & Sriani (2026)', $cits);
+        $this->assertNotContains('Nasution dan Sriani (2026)', $cits);
+        $this->assertContains('Yusra & Putri (2026)', $cits);
+        $this->assertContains('Putra & Sari (2025)', $cits);
+
+        // 7. Verifikasi JS Workspace nyata via Node: multi-sitasi ';' berwarna biru & Bab III yang menyebut "Bab II" tetap merender kapsul [Mulai] + jajar genjang
+        $nodeBin = trim((string) shell_exec('command -v node 2>/dev/null'));
+        if ($nodeBin !== '') {
+            $genHtml = $this->actingAs($user)->get(route('app.index', ['id' => $project->id]))->assertOk()->getContent();
+            if (preg_match_all('#<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)</script>#i', (string) $genHtml, $scripts)) {
+                $mainScript = '';
+                foreach ($scripts[1] as $sc) {
+                    if (str_contains($sc, 'function formatInlineMarkdown') && str_contains($sc, 'function markdownToAcademicHtml')) {
+                        $mainScript = $sc;
+                        break;
+                    }
+                }
+                $this->assertNotSame('', $mainScript);
+                $harness = "const mockEl = () => ({ style:{}, dataset:{}, classList:{add:()=>{},remove:()=>{},toggle:()=>{},contains:()=>false}, appendChild:()=>{}, remove:()=>{}, scrollTo:()=>{}, focus:()=>{}, blur:()=>{}, click:()=>{}, getAttribute:()=>'test', setAttribute:()=>{}, addEventListener:()=>{}, querySelector:()=>null, querySelectorAll:()=>[], getBoundingClientRect:()=>({height:0,width:0}), value:'', textContent:'', innerHTML:'', checked:false });\n"
+                    . "const window = { addEventListener:()=>{}, location:{href:''}, scrollTo:()=>{} };\n"
+                    . "const document = { getElementById:()=>mockEl(), querySelector:()=>mockEl(), querySelectorAll:()=>[], addEventListener:()=>{}, createElement:()=>mockEl(), body:mockEl() };\n"
+                    . "const localStorage = { getItem:()=>null, setItem:()=>{}, removeItem:()=>{} };\n"
+                    . "const navigator = { clipboard:{} };\n"
+                    . "const IntersectionObserver = function(){ return {observe:()=>{},disconnect:()=>{}}; };\n"
+                    . "function fetch(){ return Promise.resolve({ok:true,json:()=>Promise.resolve({})}); }\n"
+                    . $mainScript . "\n"
+                    . "const citHtml = formatInlineMarkdown('Penelitian (Nasution & Sriani, 2026; Yusra & Putri, 2026) serta Nasution dan Sriani (2026).');\n"
+                    . "const bab3Html = markdownToAcademicHtml(" . json_encode((string) $project->bab3_content) . ");\n"
+                    . "const bab2Html = markdownToAcademicHtml(" . json_encode((string) $project->bab2_content) . ");\n"
+                    . "console.log(JSON.stringify({ citHtml, bab3HasPolygon: bab3Html.includes('<polygon'), bab3HasCapsule: /rx=\"1[4-9]|2[0-9]\"/.test(bab3Html), bab2RectCount: (bab2Html.match(/<rect /g) || []).length }));\n"
+                    . "process.exit(0);\n";
+
+                $tmpHarness = sys_get_temp_dir() . '/skripsi_preview_harness_' . uniqid() . '.js';
+                file_put_contents($tmpHarness, $harness);
+                $outLines = [];
+                $code = 0;
+                exec(escapeshellarg($nodeBin) . ' ' . escapeshellarg($tmpHarness) . ' 2>&1', $outLines, $code);
+                @unlink($tmpHarness);
+                $this->assertSame(0, $code, "Node harness failed:\n" . implode("\n", $outLines));
+                $jsonLine = end($outLines) ?: '{}';
+                $resObj = json_decode($jsonLine, true);
+                $this->assertIsArray($resObj);
+                $this->assertStringContainsString('data-author="Nasution &amp; Sriani"', $resObj['citHtml']);
+                $this->assertStringContainsString('data-author="Yusra &amp; Putri"', $resObj['citHtml']);
+                $this->assertGreaterThanOrEqual(3, substr_count($resObj['citHtml'], 'academic-cite-badge cite-blue'));
+                $this->assertTrue($resObj['bab3HasPolygon'], 'Web Preview Gambar 3.1 harus merender jajar genjang/belah ketupat (<polygon>), bukan kotak framework biasa!');
+                $this->assertTrue($resObj['bab3HasCapsule'], 'Web Preview Gambar 3.1 harus merender kapsul oval MULAI/SELESAI!');
+                // 1 background rect + tepat 5 kotak kerangka berpikir = 6 <rect> (bukan 11 dari 10 kotak pecah!)
+                $this->assertSame(6, $resObj['bab2RectCount']);
+            }
+        }
+    }
+}

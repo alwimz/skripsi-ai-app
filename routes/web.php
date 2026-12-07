@@ -90,11 +90,11 @@ Route::get('/galeri/project/{id}/download/{format}', [GeneratorController::class
 // 2. AUTHENTICATION (Login, Register, Logout)
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'loginForm'])->name('login');
-    Route::post('/login', [AuthController::class, 'authenticate']);
+    Route::post('/login', [AuthController::class, 'authenticate'])->middleware('throttle:auth-login');
     Route::get('/register', [AuthController::class, 'registerForm'])->name('register');
-    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-login');
     Route::get('/auth/google', [AuthController::class, 'redirectToGoogle'])->name('auth.google');
-    Route::post('/auth/google/quick', [AuthController::class, 'quickGoogleLogin'])->name('auth.google.quick');
+    Route::post('/auth/google/quick', [AuthController::class, 'quickGoogleLogin'])->middleware('throttle:auth-login')->name('auth.google.quick');
     Route::get('/auth/google/callback', [AuthController::class, 'handleGoogleCallback'])->name('auth.google.callback');
 });
 
@@ -105,13 +105,17 @@ Route::middleware(['auth'])->group(function () {
 
     // --- HUB TOOLS MAHASISWA (PDF <-> WORD, FLOWCHART AI, GABUNG/PISAH PDF, SLOVIN, HITUNG KATA) ---
     Route::get('/tools', [StudentToolsController::class, 'index'])->name('tools.hub');
-    Route::post('/tools/convert/docx-to-pdf', [StudentToolsController::class, 'docxToPdf'])->name('tools.convert.docxToPdf');
-    Route::post('/tools/convert/pdf-to-docx', [StudentToolsController::class, 'pdfToDocx'])->name('tools.convert.pdfToDocx');
-    Route::post('/tools/convert/extract-docx-text', [StudentToolsController::class, 'extractDocxText'])->name('tools.extract.docxText');
-    Route::post('/tools/pdf/compress', [StudentToolsController::class, 'compressPdf'])->name('tools.pdf.compress');
-    Route::post('/tools/pdf/merge', [StudentToolsController::class, 'mergePdf'])->name('tools.pdf.merge');
-    Route::post('/tools/image/remove-bg', [StudentToolsController::class, 'removeBg'])->name('tools.image.removeBg');
-    Route::post('/tools/flowchart/generate', [StudentToolsController::class, 'generateFlowchart'])->name('tools.flowchart.generate');
+    Route::middleware('throttle:doc-tools')->group(function () {
+        Route::post('/tools/convert/docx-to-pdf', [StudentToolsController::class, 'docxToPdf'])->name('tools.convert.docxToPdf');
+        Route::post('/tools/convert/pdf-to-docx', [StudentToolsController::class, 'pdfToDocx'])->name('tools.convert.pdfToDocx');
+        Route::post('/tools/convert/extract-docx-text', [StudentToolsController::class, 'extractDocxText'])->name('tools.extract.docxText');
+        Route::post('/tools/pdf/compress', [StudentToolsController::class, 'compressPdf'])->name('tools.pdf.compress');
+        Route::post('/tools/pdf/merge', [StudentToolsController::class, 'mergePdf'])->name('tools.pdf.merge');
+        Route::post('/tools/image/remove-bg', [StudentToolsController::class, 'removeBg'])->name('tools.image.removeBg');
+    });
+    Route::post('/tools/flowchart/generate', [StudentToolsController::class, 'generateFlowchart'])
+        ->middleware('throttle:ai-heavy')
+        ->name('tools.flowchart.generate');
 
     // --- DASHBOARD & PROJECT MANAGEMENT ---
     Route::get('/app/create', [GeneratorController::class, 'preGeneratorForm'])->name('app.create');
@@ -125,13 +129,13 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/project/{id}', [GeneratorController::class, 'generatorIndex'])->name('app.index');
     Route::get('/project/{id}/sync-state', [GeneratorController::class, 'syncProjectState'])->name('project.syncState');
     Route::get('/project/{id}/chapters-text', [GeneratorController::class, 'getProjectChaptersText'])->name('project.chapters.text');
-    Route::post('/project/{id}/generate', [GeneratorController::class, 'generateChapter'])->name('project.generate');
-    Route::post('/project/{id}/revise', [GeneratorController::class, 'reviseChapter'])->name('project.revise');
+    Route::post('/project/{id}/generate', [GeneratorController::class, 'generateChapter'])->middleware('throttle:ai-heavy')->name('project.generate');
+    Route::post('/project/{id}/revise', [GeneratorController::class, 'reviseChapter'])->middleware('throttle:ai-heavy')->name('project.revise');
     Route::post('/project/{id}/save-chapter', [GeneratorController::class, 'saveChapterManual'])->name('project.save.chapter');
-    Route::post('/project/{id}/lampiran/extract', [GeneratorController::class, 'extractLampiranFile'])->name('project.lampiran.extract');
-    Route::post('/project/{id}/guideline', [GeneratorController::class, 'uploadGuideline'])->name('project.guideline');
-    Route::post('/project/{id}/refine-references', [GeneratorController::class, 'refineReferences'])->name('project.refine.references');
-    Route::post('/project/{id}/audit', [GeneratorController::class, 'auditProject'])->name('project.audit');
+    Route::post('/project/{id}/lampiran/extract', [GeneratorController::class, 'extractLampiranFile'])->middleware('throttle:doc-tools')->name('project.lampiran.extract');
+    Route::post('/project/{id}/guideline', [GeneratorController::class, 'uploadGuideline'])->middleware('throttle:doc-tools')->name('project.guideline');
+    Route::post('/project/{id}/refine-references', [GeneratorController::class, 'refineReferences'])->middleware('throttle:ai-heavy')->name('project.refine.references');
+    Route::post('/project/{id}/audit', [GeneratorController::class, 'auditProject'])->middleware('throttle:ai-heavy')->name('project.audit');
     Route::post('/project/{id}/citation/replace', [GeneratorController::class, 'replaceCitation'])->name('project.citation.replace');
     Route::post('/project/{id}/references/add', [GeneratorController::class, 'addProjectReference'])->name('project.references.add');
 
@@ -151,45 +155,34 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/referral/action', [PaymentController::class, 'referralAction'])->name('referral.action');
 
     // --- AI TOOLS ---
-    Route::post('/tools/generate-titles', [GeneratorController::class, 'generateTitles'])->name('tools.titles');
-    Route::post('/tools/find-journals', [GeneratorController::class, 'findJournals'])->name('tools.journals');
-    Route::post('/tools/solve-question', [GeneratorController::class, 'solveQuestion'])->name('tools.solve');
-    Route::post('/tools/generate-proposal', [GeneratorController::class, 'generateProposal'])->name('tools.proposal');
-    Route::post('/tools/paraphrase', [GeneratorController::class, 'paraphraseText'])->name('tools.paraphrase');
-    Route::post('/tools/plagiarism/check', [PlagiarismController::class, 'check'])->name('tools.plagiarism.check');
-    Route::post('/tools/plagiarism/report-pdf', [PlagiarismController::class, 'downloadReportPdf'])->name('tools.plagiarism.pdf');
-    Route::post('/tools/stats/analyze', [StatisticsController::class, 'analyze'])->name('tools.stats.analyze');
-    Route::post('/tools/stats/interpret', [StatisticsController::class, 'interpret'])->name('tools.stats.interpret');
-    Route::post('/tools/stats/instrument', [StatisticsController::class, 'generateInstrument'])->name('tools.stats.instrument');
-    Route::post('/tools/stats/report-pdf', [StatisticsController::class, 'downloadReportPdf'])->name('tools.stats.pdf');
-    Route::post('/tools/stats/report-docx', [StatisticsController::class, 'downloadReportDocx'])->name('tools.stats.docx');
-    Route::post('/tools/generate-ppt', [GeneratorController::class, 'generatePpt'])->name('tools.ppt');
-    Route::post('/tools/ppt/save', [GeneratorController::class, 'savePptDeck'])->name('tools.ppt.save');
-    Route::delete('/tools/ppt/{id}', [GeneratorController::class, 'deletePptDeck'])->name('tools.ppt.delete');
-    Route::post('/tools/simulate-defense', [GeneratorController::class, 'simulateDefense'])->name('tools.defense');
-    Route::post('/chat/ask', [GeneratorController::class, 'askAi'])->name('chat.ask');
-});
-
-Route::get('/masuk', function () {
-    if (!app()->environment('local')) {
-        abort(404);
-    }
-    $user = \App\Models\User::where('email', 'alwi@gmail.com')->first();
-    if ($user) {
-        $user->password = bcrypt('admin123');
-        $user->save();
-        auth()->login($user, true);
-        return redirect('/app/create');
-    }
-    return 'Akun alwi@gmail.com tidak ditemukan';
+    Route::middleware('throttle:ai-heavy')->group(function () {
+        Route::post('/tools/generate-titles', [GeneratorController::class, 'generateTitles'])->name('tools.titles');
+        Route::post('/tools/find-journals', [GeneratorController::class, 'findJournals'])->name('tools.journals');
+        Route::post('/tools/solve-question', [GeneratorController::class, 'solveQuestion'])->name('tools.solve');
+        Route::post('/tools/generate-proposal', [GeneratorController::class, 'generateProposal'])->name('tools.proposal');
+        Route::post('/tools/paraphrase', [GeneratorController::class, 'paraphraseText'])->name('tools.paraphrase');
+        Route::post('/tools/plagiarism/check', [PlagiarismController::class, 'check'])->name('tools.plagiarism.check');
+        Route::post('/tools/plagiarism/report-pdf', [PlagiarismController::class, 'downloadReportPdf'])->name('tools.plagiarism.pdf');
+        Route::post('/tools/stats/analyze', [StatisticsController::class, 'analyze'])->name('tools.stats.analyze');
+        Route::post('/tools/stats/interpret', [StatisticsController::class, 'interpret'])->name('tools.stats.interpret');
+        Route::post('/tools/stats/instrument', [StatisticsController::class, 'generateInstrument'])->name('tools.stats.instrument');
+        Route::post('/tools/stats/report-pdf', [StatisticsController::class, 'downloadReportPdf'])->name('tools.stats.pdf');
+        Route::post('/tools/stats/report-docx', [StatisticsController::class, 'downloadReportDocx'])->name('tools.stats.docx');
+        Route::post('/tools/generate-ppt', [GeneratorController::class, 'generatePpt'])->name('tools.ppt');
+        Route::post('/tools/ppt/save', [GeneratorController::class, 'savePptDeck'])->name('tools.ppt.save');
+        Route::delete('/tools/ppt/{id}', [GeneratorController::class, 'deletePptDeck'])->name('tools.ppt.delete');
+        Route::post('/tools/simulate-defense', [GeneratorController::class, 'simulateDefense'])->name('tools.defense');
+        Route::post('/chat/ask', [GeneratorController::class, 'askAi'])->name('chat.ask');
+    });
 });
 
 // 4. DEDICATED OWNER / ADMIN PANEL (MONITORING DATA & JUMLAH PENGGUNA)
 Route::get('/admin', [AdminController::class, 'index'])->name('admin.dashboard');
 Route::get('/admin/users', [AdminController::class, 'index'])->name('admin.users');
-Route::post('/admin/login', [AdminController::class, 'login'])->name('admin.login');
+Route::post('/admin/login', [AdminController::class, 'login'])->middleware('throttle:admin-login')->name('admin.login');
 Route::post('/admin/logout', [AdminController::class, 'logout'])->name('admin.logout');
 Route::post('/admin/users/{id}/plan', [AdminController::class, 'updateUserPlan'])->name('admin.users.plan');
 Route::post('/admin/users/{id}/restore-quota', [AdminController::class, 'restoreUserQuota'])->name('admin.users.restoreQuota');
 Route::post('/admin/withdrawals/{id}/paid', [AdminController::class, 'markWithdrawalPaid'])->name('admin.withdrawals.paid');
+Route::post('/admin/withdrawals/{id}/reject', [AdminController::class, 'rejectWithdrawal'])->name('admin.withdrawals.reject');
 

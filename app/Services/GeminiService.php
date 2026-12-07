@@ -19,20 +19,40 @@ class GeminiService
         'gemini-2.5-pro',
     ];
 
+    private function sslVerifyOption(): bool|string
+    {
+        $caBundle = base_path('cacert.pem');
+        return is_file($caBundle) ? $caBundle : true;
+    }
+
     private function geminiKeyQuery()
     {
         $hasProvider = Schema::hasColumn('api_keys', 'provider');
-        return ApiKey::where(function ($q) use ($hasProvider) {
+        $hasUserId = Schema::hasColumn('api_keys', 'user_id');
+
+        $query = ApiKey::where(function ($q) use ($hasProvider) {
             $q->where('key', 'like', 'AIza%')
               ->orWhere('key', 'like', 'AQ.%');
             if ($hasProvider) {
                 $q->orWhere('provider', 'gemini');
             }
         });
+
+        if ($hasUserId) {
+            $authId = \Illuminate\Support\Facades\Auth::id();
+            $query->where(function ($uq) use ($authId) {
+                $uq->whereNull('user_id');
+                if ($authId) {
+                    $uq->orWhere('user_id', $authId);
+                }
+            });
+        }
+
+        return $query;
     }
 
     /**
-     * Ambil API key aktif khusus Gemini ('AIza...' / 'AQ....') atau fallback ke .env GEMINI_API_KEY
+     * Ambil API key aktif khusus Gemini milik user aktif atau global server (tanpa memakai key pribadi user lain)
      */
     private function getWorkingApiKey(array $excludedIds = []): ?object
     {
@@ -43,36 +63,17 @@ class GeminiService
                 $baseQuery->whereNotIn('id', $excludedIds);
             }
 
-            // Prioritaskan kunci milik user yang sedang aktif
             if (\Illuminate\Support\Facades\Auth::check() && Schema::hasColumn('api_keys', 'user_id')) {
                 $userKey = (clone $baseQuery)->where('user_id', \Illuminate\Support\Facades\Auth::id())->orderBy('usage_count', 'asc')->first();
                 if ($userKey) {
+                    $userKey->key = GroqService::decryptStoredKey((string) $userKey->key);
                     return $userKey;
                 }
             }
 
             $key = $baseQuery->orderBy('usage_count', 'asc')->first();
-
-            if (!$key) {
-                $totalGemini = $this->geminiKeyQuery()->count();
-                if ($totalGemini > 0) {
-                    $this->geminiKeyQuery()->update(['is_active' => true]);
-                    $retryQuery = $this->geminiKeyQuery()->where('is_active', true);
-                    if (!empty($excludedIds)) {
-                        $retryQuery->whereNotIn('id', $excludedIds);
-                    }
-                    if (\Illuminate\Support\Facades\Auth::check() && Schema::hasColumn('api_keys', 'user_id')) {
-                        $retryUserKey = (clone $retryQuery)->where('user_id', \Illuminate\Support\Facades\Auth::id())->orderBy('usage_count', 'asc')->first();
-                        if ($retryUserKey) {
-                            return $retryUserKey;
-                        }
-                    }
-                    $key = $retryQuery->orderBy('usage_count', 'asc')->first()
-                        ?: $this->geminiKeyQuery()->inRandomOrder()->first();
-                }
-            }
-
             if ($key) {
+                $key->key = GroqService::decryptStoredKey((string) $key->key);
                 return $key;
             }
         } catch (Exception $e) {
@@ -118,7 +119,7 @@ class GeminiService
 
                 $client = new Client([
                     'timeout' => 95,
-                    'verify'  => false,
+                    'verify'  => $this->sslVerifyOption(),
                 ]);
 
                 $currentModel = $this->fallbackModels[$modelIndex] ?? 'gemini-2.5-flash';
@@ -239,7 +240,7 @@ class GeminiService
                     throw new Exception('API Key Gemini tidak tersedia untuk memproses gambar.');
                 }
 
-                $client = new Client(['timeout' => 120, 'verify' => false]);
+                $client = new Client(['timeout' => 120, 'verify' => $this->sslVerifyOption()]);
                 $currentModel = $this->fallbackModels[$modelIndex] ?? 'gemini-2.0-flash';
                 $url = "https://generativelanguage.googleapis.com/v1beta/models/{$currentModel}:generateContent";
 

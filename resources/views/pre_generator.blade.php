@@ -4411,16 +4411,25 @@
                             <label class="form-label"
                                 style="font-size: 14px; color: var(--text-main); margin-bottom: 10px;">Metode penelitian
                                 <span class="req">*</span></label>
+                            <input type="hidden" name="force_selected_method" id="input-force-selected-method" value="0">
+                            <div id="smart-method-recommendation-banner"
+                                style="display:none; margin-bottom: 10px; padding: 9px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; align-items: center; justify-content: space-between; gap: 10px;">
+                                <span id="smart-method-recommendation-text"></span>
+                                <button type="button" id="smart-method-apply-btn"
+                                    style="display:none; flex-shrink:0; background:#1e40af; color:#fff; border:none; border-radius:6px; padding:5px 10px; font-size:11.5px; font-weight:600; cursor:pointer;">Sesuaikan Otomatis</button>
+                            </div>
                             <div class="responsive-grid-3"
                                 style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
                                 @php
                                     $metodeOptions = [
                                         ['val' => 'Kualitatif (Studi Kasus / Deskriptif)', 'title' => 'Kualitatif', 'sub' => 'Wawancara, observasi, studi kasus'],
-                                        ['val' => 'Kuantitatif (Survei / Regresi)', 'title' => 'Kuantitatif', 'sub' => 'Survei kuesioner, regresi, SEM'],
+                                        ['val' => 'Kuantitatif (Survei / Regresi)', 'title' => 'Kuantitatif', 'sub' => 'Survei kuesioner, regresi, SEM / ML'],
+                                        ['val' => 'Observasional Analitik (Cross-Sectional / Kohort / Klinis)', 'title' => 'Observasional Klinis', 'sub' => 'Rekam medis, uji klinis, Chi-Square/OR'],
+                                        ['val' => 'Eksperimen (Laboratorium / RAL-RAK / Quasi-Eksperimen)', 'title' => 'Eksperimen / Lab', 'sub' => 'Uji lab MIPA/Farmasi/Teknik, Pre-Posttest'],
                                         ['val' => 'Kuantitatif — Data Sekunder', 'title' => 'Kuantitatif — Data Sekunder', 'sub' => 'BPS, deret waktu, laporan keuangan'],
-                                        ['val' => 'Studi Pustaka (Library Research)', 'title' => 'Studi Pustaka', 'sub' => 'Library Research / kajian literatur'],
-                                        ['val' => 'PTK (Penelitian Tindakan Kelas)', 'title' => 'PTK', 'sub' => 'Penelitian Tindakan Kelas'],
-                                        ['val' => 'R&D / Pengembangan Sistem', 'title' => 'R&D / Sistem IT', 'sub' => 'Pengembangan produk / aplikasi'],
+                                        ['val' => 'Studi Pustaka (Library Research)', 'title' => 'Studi Pustaka', 'sub' => 'Library Research / SLR PRISMA'],
+                                        ['val' => 'PTK (Penelitian Tindakan Kelas)', 'title' => 'PTK', 'sub' => 'Penelitian Tindakan Kelas (Siklus I–II)'],
+                                        ['val' => 'R&D / Pengembangan Sistem', 'title' => 'R&D (Sistem IT / Produk Ajar)', 'sub' => 'Aplikasi SDLC / Media & Modul ADDIE-4D'],
                                         ['val' => 'Mixed Method', 'title' => 'Mixed Method', 'sub' => 'Kombinasi kualitatif & kuantitatif'],
                                         ['val' => 'Hukum Normatif', 'title' => 'Hukum Normatif', 'sub' => 'Kajian perundang-undangan & doktrin'],
                                         ['val' => 'Hukum Empiris', 'title' => 'Hukum Empiris', 'sub' => 'Sosiologi hukum & efektivitas lapangan'],
@@ -4429,7 +4438,7 @@
                                 @foreach($metodeOptions as $mIdx => $mOpt)
                                     <label
                                         style="display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; background: #fff;">
-                                        <input type="radio" name="metode_penelitian" value="{{ $mOpt['val'] }}" {{ $mIdx === 1 ? 'checked' : '' }} style="margin-top: 3px; accent-color: var(--primary);">
+                                        <input type="radio" name="metode_penelitian" value="{{ $mOpt['val'] }}" {{ $mIdx === 1 ? 'checked' : '' }} onchange="handleManualMethodPick(this)" style="margin-top: 3px; accent-color: var(--primary);">
                                         <div>
                                             <div style="font-size: 13px; font-weight: 600; color: var(--text-main);">
                                                 {{ $mOpt['title'] }}
@@ -4488,14 +4497,14 @@
                                     <!-- Di-render oleh renderCustomChapterAccordion() -->
                                 </div>
 
-                                <button type="button" class="btn-outline" onclick="addCustomBab()"
-                                    style="width: 100%; border-style: dashed; padding: 10px 14px; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; background: #f8fafc; border-color: #cbd5e1; border-radius: 8px; color: #334155; cursor: pointer; transition: all 0.15s;">
+                                <button type="button" class="btn-outline" id="btn-add-custom-bab" onclick="addCustomBab()"
+                                    style="width: 100%; border-style: dashed; padding: 10px 14px; font-size: 13px; font-weight: 600; display: none; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; background: #f8fafc; border-color: #cbd5e1; border-radius: 8px; color: #334155; cursor: pointer; transition: all 0.15s;">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                         stroke-width="2.2">
                                         <line x1="12" y1="5" x2="12" y2="19" />
                                         <line x1="5" y1="12" x2="19" y2="12" />
                                     </svg>
-                                    <span>Tambah Bab (mis. Bab 6 / 7)</span>
+                                    <span>Kembalikan Bab Standar (Maks. Bab I–V)</span>
                                 </button>
                             </div>
                         </div>
@@ -4564,13 +4573,46 @@
                                 </div>
                             </div>
 
-                            <div class="form-group" style="margin-bottom: 14px;">
-                                <label class="form-label">Format Penomoran Sub-Bab</label>
-                                <select name="format_nomor" class="form-select">
-                                    <option value="1.1" selected>Desimal (1.1, 1.2, 2.1, 2.2 — Standar Umum)</option>
-                                    <option value="A.">Huruf Kapital (A., B., C., 1., 2. — Format Kampus Tertentu)
-                                    </option>
-                                </select>
+                            <div class="form-row" style="margin-bottom: 14px;">
+                                <div>
+                                    <label class="form-label">Format Penomoran Sub-Bab</label>
+                                    <select name="format_nomor" id="select-format-nomor" class="form-select" onchange="syncCustomStructureOutput()">
+                                        <option value="1.1" selected>Desimal (1.1, 1.2 &rarr; 1.1.1 — Standar Umum)</option>
+                                        <option value="A.">Huruf–Angka Klasik (A., B. &rarr; 1., 2. &rarr; a., b. — Kampus Sulsel / UIN / FKIP)</option>
+                                        <option value="A.1">Huruf–Desimal (A., B. &rarr; A.1, A.2 — Variasi Fakultas)</option>
+                                        <option value="I.A">Romawi–Huruf (I., II. &rarr; A., B. &rarr; 1., 2. — Pedoman Klasik)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label">Spasi Baris Naskah</label>
+                                    <select name="line_spacing" id="select-line-spacing" class="form-select">
+                                        <option value="1.5" selected>1,5 Spasi (Standar Umum Skripsi)</option>
+                                        <option value="2.0">2,0 Spasi / Ganda (Pedoman Kampus Sulsel / PTN Klasik)</option>
+                                        <option value="1.15">1,15 Spasi (Ringkas / Artikel)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="form-row" style="margin-bottom: 14px;">
+                                <div>
+                                    <label class="form-label">Posisi Nomor Halaman (Word &amp; PDF)</label>
+                                    <select name="posisi_nomor_halaman" id="select-posisi-nomor-halaman" class="form-select">
+                                        <option value="bawah_tengah" selected>Bawah Tengah — Semua Halaman (Umum Kampus Sulsel / UIN / FKIP)</option>
+                                        <option value="awal_bawah_lanjutan_kanan_atas">Awal Bab Bawah Tengah, Lanjutan Kanan Atas (Standar SN-Dikti / Jawa)</option>
+                                        <option value="bawah_kanan">Bawah Kanan — Semua Halaman (Pojok Kanan Bawah)</option>
+                                        <option value="kanan_atas">Kanan Atas — Semua Halaman Bab (Depan Bawah Tengah)</option>
+                                        <option value="awal_tanpa_lanjutan_bawah_tengah">Awal Bab Tanpa Nomor, Lanjutan Bawah Tengah</option>
+                                        <option value="awal_tanpa_lanjutan_kanan_atas">Awal Bab Tanpa Nomor, Lanjutan Kanan Atas</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label">Format Angka Nomor Halaman</label>
+                                    <select name="format_nomor_halaman" id="select-format-nomor-halaman" class="form-select">
+                                        <option value="romawi_kecil_arab" selected>Depan Romawi Kecil (ii, iii) &middot; Bab Angka Arab (1, 2, 3)</option>
+                                        <option value="romawi_besar_arab">Depan Romawi Kapital (II, III) &middot; Bab Angka Arab (1, 2, 3)</option>
+                                        <option value="arab_semua">Angka Arab Semua Halaman (1, 2, 3 dari Awal s.d. Akhir)</option>
+                                    </select>
+                                </div>
                             </div>
 
                             <label class="form-label">Sumber referensi <span
@@ -4626,8 +4668,10 @@
                                     khusus.
                                     Sistem membaca isinya dan memasukkannya ke dalam naskah serta Daftar Pustaka.
                                 </div>
-                                <input type="file" name="referensi_files[]" multiple accept=".pdf,.docx,.doc,.txt"
-                                    class="form-input" style="padding: 9px 12px; font-size: 13px;">
+                                <input type="file" name="referensi_files[]" id="input-referensi-files" multiple accept=".pdf,.docx,.doc,.txt"
+                                    class="form-input" style="padding: 9px 12px; font-size: 13px;" onchange="handleReferensiFilesSelect(this)">
+                                <input type="hidden" name="referensi_extracted_text" id="input-referensi-extracted" value="">
+                                <div id="referensi-extract-status" style="font-size: 12px; color: var(--text-muted); margin-top: 6px;"></div>
 
                                 <div class="card-footer-bar">
                                     <button type="button" class="btn-outline"
@@ -7812,17 +7856,21 @@
         }
 
         function addCustomBab() {
+            if (customBabsData.length >= 5) {
+                return;
+            }
             const nextNum = customBabsData.length + 1;
-            const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-            const rom = romans[nextNum - 1] || nextNum;
-            customBabsData.push({
-                roman: rom,
-                title: `Bab ${rom} Analisis Tambahan`,
-                subbabs: [`${nextNum}.1 Pendahuluan Analisis`, `${nextNum}.2 Pembahasan Khusus`]
-            });
+            const fallbackBab = defaultCustomBabs[nextNum - 1] || {
+                roman: ['I', 'II', 'III', 'IV', 'V'][nextNum - 1] || String(nextNum),
+                title: `Bab ${['I', 'II', 'III', 'IV', 'V'][nextNum - 1] || nextNum}`,
+                subbabs: [`${nextNum}.1 Sub-bab Utama`, `${nextNum}.2 Pembahasan`]
+            };
+            customBabsData.push(JSON.parse(JSON.stringify(fallbackBab)));
             openCustomBabIndex = customBabsData.length - 1;
             renderCustomChapterAccordion();
             syncCustomStructureOutput();
+            const addBtn = document.getElementById('btn-add-custom-bab');
+            if (addBtn) addBtn.style.display = customBabsData.length < 5 ? 'flex' : 'none';
         }
 
         function deleteCustomBab(bIdx) {
@@ -7833,6 +7881,8 @@
                 }
                 renderCustomChapterAccordion();
                 syncCustomStructureOutput();
+                const addBtn = document.getElementById('btn-add-custom-bab');
+                if (addBtn) addBtn.style.display = customBabsData.length < 5 ? 'flex' : 'none';
             }
         }
 
@@ -7846,11 +7896,23 @@
                 return;
             }
 
+            const fmtEl = document.getElementById('select-format-nomor') || document.querySelector('select[name="format_nomor"]');
+            const fmtMode = fmtEl ? String(fmtEl.value || '1.1').trim().toUpperCase() : '1.1';
+            const alphaChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+            const romanNums = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
             let text = '';
             customBabsData.forEach((bab, bIdx) => {
                 text += `${bab.title.toUpperCase()}:\n`;
                 bab.subbabs.forEach((sub, sIdx) => {
-                    text += `${bIdx + 1}.${sIdx + 1} ${sub}\n`;
+                    const cleanSub = String(sub || '').trim().replace(/^(?:\d+\.\d+(?:\.\d+)?\.?|[A-Z](?:\.\d+)?\.|(?:I|II|III|IV|V|VI|VII|VIII|IX|X)\.)\s+/, '');
+                    let prefix = `${bIdx + 1}.${sIdx + 1}`;
+                    if (fmtMode === 'A.' || fmtMode === 'A.1') {
+                        prefix = `${alphaChars[sIdx] || String(sIdx + 1)}.`;
+                    } else if (fmtMode === 'I.A') {
+                        prefix = `${romanNums[sIdx] || String(sIdx + 1)}.`;
+                    }
+                    text += `${prefix} ${cleanSub}\n`;
                 });
                 text += '\n';
             });
@@ -8513,8 +8575,11 @@
 
             if (campusBadgeEl) {
                 const campusName = escapeHtml((pptCoverMeta.kampus || 'UNIVERSITAS').toUpperCase());
-                if (activeLogo) {
-                    campusBadgeEl.innerHTML = `<img src="${activeLogo}" alt="Logo" style="width: 20px; height: 20px; object-fit: contain; border-radius: 3px;"><span>${campusName}</span>`;
+                const safeActiveLogo = activeLogo && /^(data:image\/(png|jpeg|jpg|webp|gif);base64,|https?:\/\/)/i.test(String(activeLogo).trim())
+                    ? escapeHtml(String(activeLogo).trim())
+                    : '';
+                if (safeActiveLogo) {
+                    campusBadgeEl.innerHTML = `<img src="${safeActiveLogo}" alt="Logo" style="width: 20px; height: 20px; object-fit: contain; border-radius: 3px;"><span>${campusName}</span>`;
                 } else {
                     campusBadgeEl.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 2 3 3 6 3s6-1 6-3v-5"/></svg><span>${campusName}</span>`;
                 }
@@ -9401,6 +9466,186 @@
             setDefenseStep(2);
         }
 
+        let __userManuallyPickedMethod = false;
+
+        function detectRecommendedMethodJs(judulRaw, prodiRaw) {
+            const j = String(judulRaw || '').toLowerCase().trim();
+            const p = String(prodiRaw || '').toLowerCase().trim();
+            if (j.length < 12) return null;
+
+            if (/\b(ptk|tindakan\s+kelas|siklus\s+i)\b/.test(j)) {
+                return { val: 'PTK (Penelitian Tindakan Kelas)', label: 'PTK (Penelitian Tindakan Kelas)' };
+            }
+            if (/\b(studi\s+pustaka|library\s+research|systematic\s+literature\s+review|tinjauan\s+pustaka\s+sistematis)\b/.test(j)) {
+                return { val: 'Studi Pustaka (Library Research)', label: 'Studi Pustaka' };
+            }
+            if (/\b(hukum|syariah|kenotariatan|peradilan|yuridis|undang-undang|pidana|perdata)\b/.test(p + ' ' + j)) {
+                if (/\b(empiris|efektivitas|implementasi\s+penegakan|sosiologi\s+hukum|di\s+wilayah|di\s+pengadilan|di\s+polres)\b/.test(j)) {
+                    return { val: 'Hukum Empiris', label: 'Hukum Empiris' };
+                }
+                return { val: 'Hukum Normatif', label: 'Hukum Normatif' };
+            }
+            if (/\b(rancang\s+bangun|perancangan\s+sistem|perancangan\s+aplikasi|pengembangan\s+(?:sistem|aplikasi|media|modul|e-modul|lkpd|bahan\s+ajar)|berbasis\s+web|berbasis\s+android|berbasis\s+mobile|addie|model\s+4d|borg\s+&\s+gall)\b/.test(j)
+                && !/\b(klasifikasi|naive\s+bayes|sentimen|sentiment|random\s+forest|svm|cnn|yolo|lstm)\b/.test(j)) {
+                return { val: 'R&D / Pengembangan Sistem', label: 'R&D (Sistem IT / Produk Ajar)' };
+            }
+            if (/\b(uji\s+aktivitas|formulasi|ekstrak|antibakteri|antioksidan|kadar|konsentrasi|dosis|ic50|lc50|spektrofotometri|hplc|in\s+vitro|in\s+vivo|mencit|tikus|rancangan\s+acak|kuat\s+tekan|uji\s+tarik|beton|quasi[\s\-]?eksperimen|pretest|posttest)\b/.test(j)) {
+                return { val: 'Eksperimen (Laboratorium / RAL-RAK / Quasi-Eksperimen)', label: 'Eksperimen / Lab' };
+            }
+            const isHealth = /\b(farmasi|kedokteran|keperawatan|kebidanan|kesehatan|gizi|kesmas|klinis|pasien|rs\b|rumah\s+sakit|puskesmas)\b/.test(p + ' ' + j);
+            if (isHealth && /\b(prediktor|hubungan|pengaruh|korelasi|kombinasi|efektivitas|faktor\s+risiko|skor|rasio|nlr|curb|lama\s+rawat|lama\s+terapi|kepatuhan|kejadian|tekanan\s+darah)\b/.test(j)) {
+                return { val: 'Observasional Analitik (Cross-Sectional / Kohort / Klinis)', label: 'Observasional Klinis' };
+            }
+            if (/\b(data\s+sekunder|ursa\s+efek|bei\b|idx\b|laporan\s+keuangan|time\s+series|data\s+panel|bps\b|makroekonomi|inflasi|suku\s+bunga)\b/.test(j)) {
+                return { val: 'Kuantitatif — Data Sekunder', label: 'Kuantitatif — Data Sekunder' };
+            }
+            if (/\b(pengaruh|hubungan|korelasi|regresi|klasifikasi|prediksi|sentimen|sentiment|naive\s+bayes|random\s+forest|machine\s+learning|deep\s+learning|svm|cnn|yolo|lstm|k-means|saw|topsis|ahp|moora)\b/.test(j)) {
+                return { val: 'Kuantitatif (Survei / Regresi)', label: 'Kuantitatif' };
+            }
+            if (/\b(persepsi|pengalaman|fenomenologi|etnografi|studi\s+kasus|makna|strategi\s+komunikasi|dinamika\s+sosial|analisis\s+wacana|semiotik)\b/.test(j)) {
+                return { val: 'Kualitatif (Studi Kasus / Deskriptif)', label: 'Kualitatif' };
+            }
+            return null;
+        }
+
+        function evaluateSmartMethodMatch(fromTyping = false) {
+            const judulEl = document.getElementById('input-project-judul');
+            const prodiEl = document.getElementById('input-project-prodi');
+            const banner = document.getElementById('smart-method-recommendation-banner');
+            const textEl = document.getElementById('smart-method-recommendation-text');
+            const applyBtn = document.getElementById('smart-method-apply-btn');
+            const forceInput = document.getElementById('input-force-selected-method');
+            if (!judulEl || !banner || !textEl) return;
+
+            const rec = detectRecommendedMethodJs(judulEl.value, prodiEl ? prodiEl.value : '');
+            if (!rec) {
+                banner.style.display = 'none';
+                return;
+            }
+            const checkedRadio = document.querySelector('input[name="metode_penelitian"]:checked');
+            const currentVal = checkedRadio ? checkedRadio.value : '';
+
+            if (!__userManuallyPickedMethod && fromTyping && currentVal !== rec.val) {
+                const targetRadio = Array.from(document.querySelectorAll('input[name="metode_penelitian"]')).find(r => r.value === rec.val);
+                if (targetRadio) {
+                    targetRadio.checked = true;
+                    if (forceInput) forceInput.value = '0';
+                    banner.style.display = 'flex';
+                    banner.style.background = '#ecfdf5';
+                    banner.style.border = '1px solid #a7f3d0';
+                    banner.style.color = '#065f46';
+                    textEl.innerHTML = `Metode disesuaikan otomatis ke <strong>${rec.label}</strong> agar selaras dengan judul & prodi Anda.`;
+                    if (applyBtn) applyBtn.style.display = 'none';
+                    return;
+                }
+            }
+
+            if (currentVal && currentVal !== rec.val && currentVal.toLowerCase().includes('kualitatif') && !rec.val.toLowerCase().includes('kualitatif')) {
+                banner.style.display = 'flex';
+                banner.style.background = '#fffbeb';
+                banner.style.border = '1px solid #fde68a';
+                banner.style.color = '#92400e';
+                textEl.innerHTML = `Judul Anda tampak berfokus kuantitatif/klinis/eksperimental. Rekomendasi metode yang tepat: <strong>${rec.label}</strong>.`;
+                if (applyBtn) {
+                    applyBtn.style.display = 'inline-block';
+                    applyBtn.onclick = function () {
+                        const targetRadio = Array.from(document.querySelectorAll('input[name="metode_penelitian"]')).find(r => r.value === rec.val);
+                        if (targetRadio) {
+                            targetRadio.checked = true;
+                            if (forceInput) forceInput.value = '0';
+                            banner.style.background = '#ecfdf5';
+                            banner.style.border = '1px solid #a7f3d0';
+                            banner.style.color = '#065f46';
+                            textEl.innerHTML = `Metode berhasil disesuaikan ke <strong>${rec.label}</strong>.`;
+                            applyBtn.style.display = 'none';
+                        }
+                    };
+                }
+            } else {
+                banner.style.display = 'none';
+            }
+        }
+
+        function handleManualMethodPick(radio) {
+            __userManuallyPickedMethod = true;
+            const forceInput = document.getElementById('input-force-selected-method');
+            if (forceInput) forceInput.value = '1';
+            evaluateSmartMethodMatch(false);
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const jIn = document.getElementById('input-project-judul');
+            const pIn = document.getElementById('input-project-prodi');
+            if (jIn) jIn.addEventListener('input', () => evaluateSmartMethodMatch(true));
+            if (pIn) pIn.addEventListener('input', () => evaluateSmartMethodMatch(true));
+        });
+
+        async function handleReferensiFilesSelect(input) {
+            const statusEl = document.getElementById('referensi-extract-status');
+            const hiddenEl = document.getElementById('input-referensi-extracted');
+            if (hiddenEl) hiddenEl.value = '';
+            if (!input || !input.files || !input.files.length) {
+                if (statusEl) statusEl.textContent = '';
+                return;
+            }
+            const files = Array.from(input.files).slice(0, 5);
+            const pdfFiles = files.filter(f => (f.name.split('.').pop() || '').toLowerCase() === 'pdf');
+            if (!pdfFiles.length) {
+                if (statusEl) {
+                    statusEl.style.color = '#047857';
+                    statusEl.textContent = `${files.length} berkas referensi siap dibaca otomatis saat proyek dibuat.`;
+                }
+                return;
+            }
+            if (statusEl) {
+                statusEl.style.color = '#1d4ed8';
+                statusEl.textContent = `Mengekstrak teks ${pdfFiles.length} jurnal PDF secara akurat di browser...`;
+            }
+            try {
+                if (typeof window.pdfjsLib === 'undefined') {
+                    await new Promise((resolve, reject) => {
+                        const s = document.createElement('script');
+                        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+                        s.onload = resolve;
+                        s.onerror = reject;
+                        document.head.appendChild(s);
+                    });
+                    if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+                        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                    }
+                }
+                const chunks = [];
+                for (const pf of pdfFiles) {
+                    const buf = await pf.arrayBuffer();
+                    const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+                    const maxP = Math.min(pdf.numPages || 0, 12);
+                    let fText = '';
+                    for (let p = 1; p <= maxP; p++) {
+                        const page = await pdf.getPage(p);
+                        const tc = await page.getTextContent();
+                        fText += ' ' + tc.items.map(it => it.str || '').join(' ');
+                        if (fText.length > 2200) break;
+                    }
+                    fText = fText.replace(/\s+/g, ' ').trim().slice(0, 1600);
+                    if (fText.length > 40) {
+                        chunks.push(`[${pf.name}]: ${fText}`);
+                    }
+                }
+                if (hiddenEl && chunks.length) {
+                    hiddenEl.value = chunks.join('\n').slice(0, 5500);
+                }
+                if (statusEl) {
+                    statusEl.style.color = '#047857';
+                    statusEl.textContent = `Berhasil mengekstrak ${chunks.length} referensi PDF (${files.length} berkas siap diintegrasikan ke naskah & Daftar Pustaka).`;
+                }
+            } catch (err) {
+                if (statusEl) {
+                    statusEl.style.color = '#047857';
+                    statusEl.textContent = `${files.length} berkas referensi siap diproses server saat proyek dibuat.`;
+                }
+            }
+        }
+
         async function handlePedomanFileSelect(input) {
             const statusEl = document.getElementById('pedoman-extract-status');
             const hiddenEl = document.getElementById('input-pedoman-extracted');
@@ -10251,12 +10496,12 @@
 
         function formatMentorResponse(text) {
             if (!text) return '';
-            let s = text.trim();
+            let s = escapeHtml(String(text).trim());
 
             // 1. Bersihkan sisa-sisa simbol robotik AI
             s = s.replace(/^#{1,6}\s*(.*)$/gm, '<div style="font-size: 14.5px; font-weight: 700; color: #0f172a; margin: 12px 0 4px 0;">$1</div>');
             s = s.replace(/^[-*_]{3,}\s*$/gm, '');
-            s = s.replace(/^>\s*(.*)$/gm, '<div style="padding: 6px 12px; background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 4px; color: #1e3a8a; margin: 8px 0; font-size: 13px;">$1</div>');
+            s = s.replace(/^&gt;\s*(.*)$/gm, '<div style="padding: 6px 12px; background: #eff6ff; border-left: 3px solid #2563eb; border-radius: 4px; color: #1e3a8a; margin: 8px 0; font-size: 13px;">$1</div>');
 
             // 2. Format bold & italic
             s = s.replace(/\*\*(.*?)\*\*/g, '<strong style="color: #0f172a;">$1</strong>');

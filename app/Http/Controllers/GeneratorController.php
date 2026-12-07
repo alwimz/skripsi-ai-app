@@ -34,6 +34,129 @@ class GeneratorController extends Controller
     private array $docxFlowchartVmlMap = [];
     private string $docxFontName = 'Times New Roman';
     private float $docxFontSize = 12.0;
+    private float $docxLineHeight = 1.5;
+    private float $docxMarginLeftCm = 4.0;
+    private float $docxMarginRightCm = 3.0;
+    private string $docxPageNumFormat = 'romawi_kecil_arab';
+    private ?Project $activeRenderingProject = null;
+
+    /**
+     * Strip HTML tags secara aman TANPA memotong tanda kurang-dari matematis/klinis seperti "<90 mmHg", "<3,5", "<0,05".
+     */
+    public static function safeStripHtmlTags(string $text): string
+    {
+        if ($text === '' || !str_contains($text, '<')) {
+            return $text;
+        }
+        $protected = (string) preg_replace('/<(?!(?:\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?>|!--|!DOCTYPE))/u', '&lt;', $text);
+        return str_replace('&lt;', '<', strip_tags($protected));
+    }
+
+    /**
+     * Tentukan apakah jurusan/proyek menggunakan Flowchart Komputer/Teknik standar ANSI/ISO 5807 (Oval Mulai/Selesai, Jajar Genjang I/O, Belah Ketupat Decision)
+     * atau Bagan Alur Penelitian Akademik Kotak Persegi Panjang Bersih (Farmasi, Kesehatan, MIPA, Ekonomi, Pendidikan, Hukum, Sosial, Humaniora).
+     */
+    public static function isEngineeringOrItFlowchartDomain(string $prodi, string $judul = '', string $metode = ''): bool
+    {
+        $p = mb_strtolower(trim($prodi));
+        $j = mb_strtolower(trim($judul));
+        $m = mb_strtolower(trim($metode));
+
+        // Prioritaskan prodi eksplisit IT / Ilmu Komputer / Rekayasa Keteknikan (termasuk Pendidikan Teknik Informatika) agar mendapat Flowchart ANSI/ISO 5807
+        if (preg_match('/\b(informatika|ilmu komputer|sistem komputer|teknik komputer|sistem informasi|teknologi informasi|data science|rekayasa perangkat lunak|rpl|cyber|teknik sipil|teknik elektro|teknik mesin|teknik industri|teknik kimia|arsitektur|pertambangan|geologi|mekatronika|telekomunikasi)\b/u', $p)) {
+            return true;
+        }
+
+        // Jika prodi eksplisit non-IT/non-rekayasa (Kesehatan, Farmasi, Ekonomi, Pendidikan non-IT, Hukum, Sosial, MIPA non-komputasi, Humaniora), gunakan Bagan Alur Kotak Akademik
+        if (preg_match('/\b(farmasi|keperawatan|kebidanan|kedokteran|kesehatan|gizi|kesmas|manajemen|akuntansi|ekonomi|bisnis|perbankan|hukum|syariah|kenotariatan|pendidikan|fkip|tarbiyah|pai|pgsd|pgmi|paud|pjok|sosiologi|komunikasi|fisip|psikologi|administrasi|politik|hubungan internasional|sastra|linguistik|sejarah|filsafat|biologi|kimia|pertanian|agroteknologi|peternakan|perikanan|kehutanan|pangan)\b/u', $p)) {
+            return false;
+        }
+
+        if (preg_match('/\b(algoritma|naive bayes|machine learning|deep learning|neural network|random forest|svm|cnn|yolo|lstm|perancangan sistem|rancang bangun aplikasi|sistem informasi|waterfall|agile|black-box|mikrokontroler|iot|arduino)\b/u', $j . ' ' . $m)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Koreksi otomatis bila mahasiswa tidak sengaja membiarkan kartu metode default ("Kuantitatif (Survei / Regresi)" atau "Kualitatif")
+     * padahal judul & prodi secara tegas merupakan Klasifikasi/Algoritma Machine Learning, R&D Sistem/Media, Eksperimen Lab, Klinis, atau Yuridis.
+     */
+    public static function normalizeAccidentalMethodMismatch(string $prodi, string $judul, string $metode): string
+    {
+        $mLower = mb_strtolower(trim($metode));
+        $pLower = mb_strtolower(trim($prodi));
+        $jLower = mb_strtolower(trim($judul));
+
+        $isDefaultSurveyReg = (bool) preg_match('/survei\s*\/\s*regresi|^kuantitatif$/u', $mLower);
+        $isDefaultKualitatif = str_contains($mLower, 'kualitatif');
+
+        if (!$isDefaultKualitatif && !$isDefaultSurveyReg) {
+            return $metode;
+        }
+
+        // A. Koreksi bila default kartu masih "Kuantitatif (Survei / Regresi)" tetapi judul jelas bukan survei kuesioner regresi!
+        if ($isDefaultSurveyReg) {
+            $hasExplicitSurveySignal = (bool) preg_match('/\b(kuesioner|angket|responden|survei|regresi|tam\b|utaut|servqual|kepuasan\s+(?:pengguna|pelanggan|konsumen|pasien|kerja)|loyalitas|keputusan\s+pembelian|minat\s+beli|kinerja\s+(?:karyawan|pegawai|guru))\b/u', $jLower);
+            if (!$hasExplicitSurveySignal) {
+                // 1. Algoritma / Machine Learning / Klasifikasi / NLP / Computer Vision / SPK
+                if (preg_match('/\b(algoritma|naive\s+bayes|klasifikasi|sentimen|sentiment|tf-?idf|random\s+forest|decision\s+tree|machine\s+learning|deep\s+learning|neural\s+network|svm|cnn|yolo|lstm|k-means|clustering|data\s+mining|sistem\s+pendukung\s+keputusan|spk\b|saw\b|topsis|ahp\b|moora)\b/u', $jLower)) {
+                    return 'Eksperimen Komputasional & Pengembangan Sistem (Machine Learning / Data Mining)';
+                }
+                // 2. R&D Software / Aplikasi atau R&D Media Pendidikan
+                if (preg_match('/\b(rancang\s+bangun|perancangan\s+(?:sistem|aplikasi|website)|pengembangan\s+(?:sistem|aplikasi|modul|e-modul|media|lkpd|bahan\s+ajar)|aplikasi\s+berbasis\s+(?:web|android|mobile)|addie|model\s+4d|borg\s+&\s+gall)\b/u', $jLower)) {
+                    return 'R&D / Pengembangan Sistem';
+                }
+                // 3. Eksperimen Laboratorium (Farmasi, Kimia, Biologi, Pertanian, Teknik Sipil)
+                if (preg_match('/\b(uji\s+aktivitas|formulasi|ekstrak|antibakteri|antioksidan|ic50|lc50|spektrofotometri|hplc|in\s+vitro|in\s+vivo|mencit|tikus|rancangan\s+acak|ral\b|rak\b|kuat\s+tekan\s+beton|uji\s+tarik)\b/u', $jLower)) {
+                    return 'Eksperimen (Laboratorium / RAL-RAK / Quasi-Eksperimen)';
+                }
+                // 4. Klinis / Rekam Medis Rumah Sakit
+                $isHealthDomain = (bool) preg_match('/\b(farmasi|kedokteran|keperawatan|kebidanan|kesehatan|gizi|kesmas|klinis|pasien|rs\b|rumah\s+sakit|puskesmas)\b/u', $pLower . ' ' . $jLower);
+                if ($isHealthDomain && preg_match('/\b(prediktor|skor\s+curb|nlr\b|mortalitas|rekam\s+medis|faktor\s+risiko|kohort|case[\s\-]?control)\b/u', $jLower)) {
+                    return 'Observasional Analitik (Cross-Sectional / Kohort / Klinis)';
+                }
+                // 5. Ilmu Hukum Yuridis Normatif
+                if (preg_match('/\b(hukum|syariah|kenotariatan|peradilan)\b/u', $pLower) && preg_match('/\b(tinjauan\s+yuridis|analisis\s+yuridis|yuridis\s+normatif|pertanggungjawaban\s+pidana|perlindungan\s+hukum)\b/u', $jLower)) {
+                    return 'Yuridis Normatif';
+                }
+            }
+            return $metode;
+        }
+
+        // B. Koreksi bila kartu masih "Kualitatif" padahal judul jelas Kuantitatif / Komputasi / Lab / Klinis / R&D
+        if (preg_match('/\b(kualitatif|fenomenologi|etnografi|studi\s+kasus|persepsi|pengalaman|makna|konstruksi\s+sosial|narasi|wacana|hermeneutik|semiotik|wawancara|studi\s+deskriptif\s+kualitatif)\b/u', $jLower)) {
+            return $metode;
+        }
+
+        if (preg_match('/\b(hukum|syariah|kenotariatan|peradilan|yuridis|undang-undang|pidana|perdata)\b/u', $pLower . ' ' . $jLower)) {
+            return $metode;
+        }
+
+        if (preg_match('/\b(uji\s+aktivitas|formulasi|ekstrak|antibakteri|antioksidan|kadar|konsentrasi|dosis|ic50|lc50|spektrofotometri|hplc|in\s+vitro|in\s+vivo|mencit|tikus|rancangan\s+acak|ral|rak|kuat\s+tekan|uji\s+tarik|beton)\b/u', $jLower)) {
+            return 'Eksperimen (Laboratorium / RAL-RAK / Quasi-Eksperimen)';
+        }
+
+        $isHealthDomain = (bool) preg_match('/\b(farmasi|kedokteran|keperawatan|kebidanan|kesehatan|gizi|kesmas|klinis|pasien|rs\b|rumah\s+sakit|puskesmas)\b/u', $pLower . ' ' . $jLower);
+        if ($isHealthDomain && preg_match('/\b(prediktor|hubungan|pengaruh|korelasi|kombinasi|efektivitas|faktor\s+risiko|skor|rasio|nlr|curb|lama\s+rawat|lama\s+terapi|kepatuhan|kejadian|insidensi|prevalensi|tekanan\s+darah)\b/u', $jLower)) {
+            return 'Observasional Analitik (Cross-Sectional / Kohort / Klinis)';
+        }
+
+        if (preg_match('/\b(algoritma|naive\s+bayes|klasifikasi|sentimen|sentiment|tf-?idf|random\s+forest|decision\s+tree|machine\s+learning|deep\s+learning|neural\s+network|svm|cnn|yolo|lstm|k-means|clustering|data\s+mining|saw\b|topsis|ahp\b|moora)\b/u', $jLower)) {
+            return 'Eksperimen Komputasional & Pengembangan Sistem (Machine Learning / Data Mining)';
+        }
+
+        if (preg_match('/\b(rancang\s+bangun|perancangan\s+sistem|perancangan\s+aplikasi|pengembangan\s+(?:sistem|aplikasi|media|modul|e-modul|lkpd|bahan\s+ajar)|berbasis\s+web|berbasis\s+android|berbasis\s+mobile|addie|model\s+4d|borg\s+&\s+gall)\b/u', $jLower)) {
+            return 'R&D / Pengembangan Sistem';
+        }
+
+        if (preg_match('/\b(pengaruh|hubungan|korelasi|regresi|prediktor|prediksi|pretest|posttest|n-gain|quasi[\s\-]?eksperimen)\b/u', $jLower)) {
+            return 'Kuantitatif (Survei / Regresi)';
+        }
+
+        return $metode;
+    }
 
     public function __construct(AIManagerService $ai)
     {
@@ -61,6 +184,11 @@ class GeneratorController extends Controller
             if ($ext === 'docx' && class_exists(ZipArchive::class)) {
                 $zip = new ZipArchive();
                 if ($zip->open($path) === true) {
+                    $stat = $zip->statName('word/document.xml');
+                    if ($stat && ($stat['size'] ?? 0) > 15 * 1024 * 1024) {
+                        $zip->close();
+                        return '';
+                    }
                     $xml = $zip->getFromName('word/document.xml');
                     $zip->close();
                     if ($xml !== false) {
@@ -781,41 +909,335 @@ class GeneratorController extends Controller
             return "{$harvardAuthors} ({$year}) '{$title}', {$venue}{$bib}.{$doiSuffix}";
         }
 
-        // Default: APA 7th
+        // Default: APA 7th (nama jurnal & nomor volume miring standar APA 7th)
+        $italicVenue = str_contains($venue, '*') ? $venue : "*{$venue}*";
         $bib = '';
         if ($vol !== '') {
-            $bib .= ", {$vol}" . ($iss !== '' ? "({$iss})" : '');
+            $bib .= ", *{$vol}*" . ($iss !== '' ? "({$iss})" : '');
         }
         if ($pages !== '') {
             $bib .= ", {$pages}";
         }
-        return "{$authorsApa} ({$year}). {$title}. {$venue}{$bib}.{$doiSuffix}";
+        return "{$authorsApa} ({$year}). {$title}. {$italicVenue}{$bib}.{$doiSuffix}";
     }
 
     private function buildJournalSearchQuery(string $rawText, int $maxWords = 6): string
     {
-        $cleanWords = (string) preg_replace('/[^a-zA-Z0-9\s]/', ' ', $rawText);
+        // Pertahankan istilah berpenghubung penting seperti CURB-65, COVID-19, TF-IDF, PLS-SEM, N-Gain
+        $normalized = (string) preg_replace('/[^a-zA-Z0-9\-\s]/', ' ', $rawText);
         $stop = [
             'pengaruh', 'analisis', 'implementasi', 'penerapan', 'hubungan', 'terhadap', 'pada', 'dalam',
             'dengan', 'menggunakan', 'studi', 'kasus', 'untuk', 'yang', 'dari', 'dan', 'atau', 'siswa',
             'kelas', 'secara', 'melalui', 'bahwa', 'adalah', 'menjadi', 'oleh', 'sebagai', 'dapat',
             'lebih', 'serta', 'telah', 'tidak', 'akan', 'juga', 'antara', 'tersebut', 'penelitian',
             'menunjukkan', 'berdasarkan', 'hal', 'ini', 'itu', 'namun', 'karena', 'sehingga', 'tahun',
+            'kombinasi', 'skor', 'prediktor', 'tingkat', 'faktor', 'peran', 'upaya', 'tinjauan',
+            'efektivitas', 'optimalisasi', 'pengembangan', 'perancangan', 'evaluasi', 'determinan',
+            'gambaran', 'program', 'sarjana', 'universitas', 'kota', 'kabupaten', 'provinsi',
         ];
-        $words = array_values(array_filter(
-            preg_split('/\s+/', trim($cleanWords)) ?: [],
-            fn ($w) => strlen($w) >= 4 && !in_array(strtolower($w), $stop, true) && !ctype_digit($w)
-        ));
+        $allowedShortAcronyms = [
+            'nlr', 'crp', 'wbc', 'esr', 'pct', 'bmi', 'imt', 'hiv', 'tbc', 'asi', 'anc', 'icu', 'igd',
+            'cnn', 'svm', 'ann', 'rnn', 'gru', 'nlp', 'llm', 'iot', 'api', 'erp', 'crm', 'gis', 'spk',
+            'saw', 'ahp', 'knn', 'pca', 'roe', 'roa', 'npf', 'car', 'bopo', 'ldr', ' nim', 'eps', 'dpr',
+            'csr', 'esg', 'umkm', 'ipm', 'pad', 'pdrb', 'ihk', 'sni', 'rab', 'k3', 'pbl', 'pjbl', 'ptk',
+            'pai', 'ipa', 'ips', 'pkn', 'rpl', 'sus', 'tam', 'sem', 'pls', 'ral', 'rak',
+        ];
+        $rawTokens = preg_split('/\s+/', trim($normalized)) ?: [];
+        $words = [];
+        foreach ($rawTokens as $tok) {
+            $t = trim($tok, '-');
+            if ($t === '' || ctype_digit($t)) {
+                continue;
+            }
+            $lower = strtolower($t);
+            if (in_array($lower, $stop, true)) {
+                continue;
+            }
+            $isUpperAcronym = (strlen($t) >= 2 && strlen($t) <= 5 && strtoupper($t) === $t && preg_match('/[A-Z]/', $t));
+            $isHyphenTech = (str_contains($t, '-') && strlen($t) >= 4);
+            if (strlen($t) >= 4 || $isUpperAcronym || $isHyphenTech || in_array($lower, $allowedShortAcronyms, true)) {
+                $words[] = $t;
+            }
+        }
         if (empty($words)) {
             $words = array_values(array_filter(
-                preg_split('/\s+/', trim($cleanWords)) ?: [],
-                fn ($w) => strlen($w) >= 4 && !ctype_digit($w)
+                $rawTokens,
+                fn ($w) => strlen(trim($w, '-')) >= 3 && !ctype_digit(trim($w, '-'))
             ));
         }
-        return implode(' ', array_slice($words, 0, $maxWords));
+        return implode(' ', array_slice(array_values(array_unique($words)), 0, $maxWords));
     }
 
-    private function queryVerifiedJournalsExternal(string $query, int $tahunMin, string $asal, string $gayaSitasi = 'APA 7th', int $limit = 15): array
+    /**
+     * Terjemahkan judul/istilah akademik Indonesia ke Bahasa Inggris akademik bersih untuk pencarian jurnal Internasional & halaman ABSTRACT.
+     */
+    public static function translateAcademicIndonesianToEnglish(string $text): string
+    {
+        $clean = trim(preg_replace('/\s+/', ' ', $text));
+        if ($clean === '') {
+            return '';
+        }
+
+        // Kamus frasa panjang akademik terlebih dahulu (case-insensitive)
+        $phraseMap = [
+            'pendidikan agama islam' => 'Islamic Religious Education',
+            'budi pekerti' => 'Character Ethics',
+            'pembelajaran berdiferensiasi' => 'Differentiated Instruction',
+            'strategi pembelajaran' => 'Learning Strategy',
+            'hasil belajar' => 'Learning Outcomes',
+            'prestasi belajar' => 'Academic Achievement',
+            'minat belajar' => 'Learning Interest',
+            'motivasi belajar' => 'Learning Motivation',
+            'penelitian tindakan kelas' => 'Classroom Action Research',
+            'teknik informatika' => 'Informatics Engineering',
+            'ilmu komputer' => 'Computer Science',
+            'sistem informasi' => 'Information Systems',
+            'teknologi informasi' => 'Information Technology',
+            'rekayasa perangkat lunak' => 'Software Engineering',
+            'teknik sipil' => 'Civil Engineering',
+            'teknik elektro' => 'Electrical Engineering',
+            'teknik mesin' => 'Mechanical Engineering',
+            'teknik industri' => 'Industrial Engineering',
+            'ilmu hukum' => 'Law',
+            'hukum ekonomi syariah' => 'Sharia Economic Law',
+            'ilmu komunikasi' => 'Communication Studies',
+            'ilmu pemerintahan' => 'Government Studies',
+            'administrasi publik' => 'Public Administration',
+            'administrasi negara' => 'Public Administration',
+            'hubungan internasional' => 'International Relations',
+            'kesehatan masyarakat' => 'Public Health',
+            'pendidikan guru sekolah dasar' => 'Elementary School Teacher Education',
+            'pengembangan modul klasifikasi multikelas' => 'Development of a Multiclass Classification Module for',
+            'pengembangan modul analisis sentimen' => 'Development of a Sentiment Analysis Module for',
+            'pengembangan modul' => 'Development of a Module for',
+            'pengembangan aplikasi' => 'Development of an Application for',
+            'klasifikasi multikelas' => 'Multiclass Classification of',
+            'analisis sentimen' => 'Sentiment Analysis of',
+            'komentar tiktok' => 'TikTok Comments',
+            'ulasan produk' => 'Product Reviews',
+            'produk kosmetik lokal' => 'Local Cosmetic Products',
+            'sistem pendukung keputusan' => 'Decision Support System',
+            'rancang bangun' => 'Design and Development of',
+            'perancangan sistem' => 'System Design of',
+            'pengembangan sistem' => 'System Development of',
+            'pengembangan media' => 'Media Development for',
+            'aplikasi berbasis web' => 'a Web-Based Application',
+            'sistem berbasis web' => 'a Web-Based System',
+            'aplikasi berbasis android' => 'an Android-Based Application',
+            'aplikasi berbasis mobile' => 'a Mobile-Based Application',
+            'berbasis web' => 'Web-Based',
+            'berbasis android' => 'Android-Based',
+            'berbasis mobile' => 'Mobile-Based',
+            'kualitas pelayanan' => 'Service Quality',
+            'kualitas layanan' => 'Service Quality',
+            'kepuasan pelanggan' => 'Customer Satisfaction',
+            'kepuasan konsumen' => 'Consumer Satisfaction',
+            'kepuasan pengguna' => 'User Satisfaction',
+            'keputusan pembelian' => 'Purchase Decision',
+            'minat beli' => 'Purchase Intention',
+            'kinerja karyawan' => 'Employee Performance',
+            'kinerja pegawai' => 'Employee Performance',
+            'literasi keuangan' => 'Financial Literacy',
+            'literasi digital' => 'Digital Literacy',
+            'uji aktivitas antibakteri' => 'Antibacterial Activity Test of',
+            'uji aktivitas antioksidan' => 'Antioxidant Activity Test of',
+            'tinjauan yuridis' => 'Juridical Review of',
+            'perlindungan hukum' => 'Legal Protection',
+            'rumah sakit' => 'Hospital',
+            'lama rawat inap' => 'Length of Hospital Stay',
+            'lama terapi antibiotik' => 'Duration of Antibiotic Therapy',
+            'pneumonia komunitas' => 'Community-Acquired Pneumonia',
+            'tekanan darah' => 'Blood Pressure',
+            'tingkat stres' => 'Stress Level',
+            'kuat tekan beton' => 'Concrete Compressive Strength',
+            'abu terbang' => 'Fly Ash',
+            'mata pelajaran' => 'Subject of',
+            'peserta didik' => 'Students',
+            'studi kasus' => 'Case Study',
+            'analisi empiris' => 'Empirical Analysis',
+            'analisis empiris' => 'Empirical Analysis',
+        ];
+
+        $out = $clean;
+        foreach ($phraseMap as $idPhrase => $enPhrase) {
+            $out = (string) preg_replace('/\b' . preg_quote($idPhrase, '/') . '\b/iu', $enPhrase, $out);
+        }
+
+        $wordMap = [
+            'implementasi' => 'Implementation',
+            'pengaruh' => 'Effect',
+            'hubungan' => 'Relationship',
+            'efektivitas' => 'Effectiveness',
+            'analisis' => 'Analysis',
+            'evaluasi' => 'Evaluation',
+            'penerapan' => 'Application',
+            'perancangan' => 'Design',
+            'pengembangan' => 'Development',
+            'kombinasi' => 'Combination',
+            'sebagai' => 'as',
+            'prediktor' => 'Predictor',
+            'skor' => 'Score',
+            'pasien' => 'Patients',
+            'terhadap' => 'on',
+            'pada' => 'in',
+            'dalam' => 'in',
+            'dengan' => 'Using',
+            'menggunakan' => 'Using',
+            'melalui' => 'Through',
+            'untuk' => 'for',
+            'dan' => 'and',
+            'atau' => 'or',
+            'di' => 'at',
+            'dari' => 'from',
+            'algoritma' => 'Algorithm',
+            'metode' => 'Method',
+            'klasifikasi' => 'Classification',
+            'prediksi' => 'Prediction',
+            'komentar' => 'Comments',
+            'sentimen' => 'Sentiment',
+            'produk' => 'Products',
+            'kosmetik' => 'Cosmetics',
+            'lokal' => 'Local',
+            'siswa' => 'Students',
+            'guru' => 'Teachers',
+            'sekolah' => 'School',
+            'kelas' => 'Grade',
+            'manajemen' => 'Management',
+            'akuntansi' => 'Accounting',
+            'ekonomi' => 'Economics',
+            'farmasi' => 'Pharmacy',
+            'keperawatan' => 'Nursing',
+            'kebidanan' => 'Midwifery',
+            'kedokteran' => 'Medicine',
+            'psikologi' => 'Psychology',
+            'sosiologi' => 'Sociology',
+            'hukum' => 'Law',
+            'pendidikan' => 'Education',
+            'informatika' => 'Informatics',
+            'biologi' => 'Biology',
+            'kimia' => 'Chemistry',
+            'fisika' => 'Physics',
+            'pertanian' => 'Agriculture',
+            'agroteknologi' => 'Agrotechnology',
+            'aplikasi' => 'Application',
+            'sistem' => 'System',
+            'modul' => 'Module',
+            'media' => 'Media',
+            'website' => 'Website',
+            'mortalitas' => 'Mortality',
+            'kualitas' => 'Quality',
+            'pelayanan' => 'Service',
+            'layanan' => 'Service',
+            'kepuasan' => 'Satisfaction',
+            'pelanggan' => 'Customers',
+            'konsumen' => 'Consumers',
+            'pengguna' => 'Users',
+            'kinerja' => 'Performance',
+            'karyawan' => 'Employees',
+            'pegawai' => 'Employees',
+            'mahasiswa' => 'University Students',
+            'ekstrak' => 'Extract',
+            'daun' => 'Leaf',
+            'formulasi' => 'Formulation',
+            'sediaan' => 'Preparation',
+            'kepatuhan' => 'Adherence',
+            'penyakit' => 'Disease',
+            'pendapatan' => 'Income',
+            'pertumbuhan' => 'Growth',
+        ];
+
+        $tokens = preg_split('/(\s+|[,:;\-\(\)\/]+)/u', $out, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$out];
+        foreach ($tokens as $ti => $tok) {
+            $low = mb_strtolower($tok);
+            if (isset($wordMap[$low])) {
+                $tokens[$ti] = $wordMap[$low];
+            }
+        }
+
+        $joined = trim(preg_replace('/\s+/', ' ', implode('', $tokens)));
+        // Susun tata bahasa Inggris alami: "Using Algorithm Naive Bayes" -> "Using the Naive Bayes Algorithm"
+        $joined = (string) preg_replace('/\bUsing\s+(Algorithm|Method|Model)\s+([A-Z][A-Za-z0-9\-]+(?:\s+[A-Z][A-Za-z0-9\-]+){0,3})(?=\s+(?:in|on|for|at|Through|and|or)\b|$)/u', 'Using the $2 $1', $joined);
+        // "Application Web-Based" -> "Web-Based Application"
+        $joined = (string) preg_replace('/\b(Application|System|Media|Module)\s+(Web-Based|Android-Based|Mobile-Based)\b/u', '$2 $1', $joined);
+        // Rapikan preposisi ganda seperti "of on" / "for of" / "of for"
+        $joined = (string) preg_replace('/\b(of|for)\s+(of|on|in)\b/iu', '$1', $joined);
+        $joined = (string) preg_replace('/\bof\s*$/iu', '', $joined);
+        return trim(preg_replace('/\s+/', ' ', $joined));
+    }
+
+    /**
+     * Ekstrak bagian Struktur Bab Kustom khusus untuk bab yang sedang digenerate (bab1..bab5),
+     * baik dari format Accordion ("BAB II ...:\n2.1 ...") maupun teks bebas ("2.1 ..., 2.2 ...").
+     */
+    private function extractCustomStructureForChapter(string $rawCustom, string $bab): string
+    {
+        $clean = trim(str_replace(["\r\n", "\r"], "\n", $rawCustom));
+        if ($clean === '') {
+            return '';
+        }
+        $numMap = ['bab1' => '1', 'bab2' => '2', 'bab3' => '3', 'bab4' => '4', 'bab5' => '5'];
+        $romMap = ['bab1' => 'I', 'bab2' => 'II', 'bab3' => 'III', 'bab4' => 'IV', 'bab5' => 'V'];
+        $n = $numMap[$bab] ?? '';
+        $r = $romMap[$bab] ?? '';
+        if ($n === '') {
+            return '';
+        }
+
+        // Format 1: Blok per BAB dari Accordion Builder ("BAB II ...:\n...")
+        if (preg_match('/(?:^|\n)\s*BAB\s+(?:' . $r . '|' . $n . ')\b[^\n]*\n([\s\S]*?)(?=\n\s*BAB\s+(?:[IVX]+|[1-9])\b|$)/iu', $clean, $mBlock)) {
+            $block = trim($mBlock[1]);
+            if ($block !== '') {
+                return $block;
+            }
+        }
+
+        // Format 2: Baris/komponen bernomor desimal khusus bab ini (mis. "2.1 Landasan Teori PAI, 2.2 Kajian Pustaka")
+        if (preg_match_all('/\b' . $n . '\.\d+(?:\.\d+)?\s+[^,\n]+/u', $clean, $mSubs) && !empty($mSubs[0])) {
+            return implode("\n", array_map('trim', $mSubs[0]));
+        }
+
+        return '';
+    }
+
+    /**
+     * Pecah judul "Tabel X.Y ..." yang menempel di ujung paragraf tepat sebelum baris tabel Markdown "| ... |"
+     * menjadi baris caption tersendiri agar 100% tertangkap oleh DAFTAR TABEL, Word, dan PDF.
+     */
+    private function splitInlineTableCaptions(string $content): string
+    {
+        if (!str_contains($content, '|') || !stripos($content, 'Tabel ')) {
+            return $content;
+        }
+        $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $content));
+        $out = [];
+        $count = count($lines);
+        for ($i = 0; $i < $count; $i++) {
+            $line = $lines[$i];
+            $trim = trim(self::safeStripHtmlTags($line));
+            $nextNonEmpty = '';
+            for ($j = $i + 1; $j < min($count, $i + 4); $j++) {
+                $cand = trim($lines[$j]);
+                if ($cand !== '') {
+                    $nextNonEmpty = $cand;
+                    break;
+                }
+            }
+            if (
+                str_starts_with($nextNonEmpty, '|')
+                && !preg_match('/^(?:\*{1,2}|<b>)?Tabel\s+\d+\.\d+/i', $trim)
+                && preg_match('/^(.{15,}?\b(?:pada|dalam|sebagai\s+berikut)\s+)(Tabel\s+(\d+\.\d+)\s+([A-ZÀ-Ÿ][^\n]{3,95}?))\.?\s*$/u', $trim, $mSplit)
+            ) {
+                $out[] = rtrim($mSplit[1]) . ' Tabel ' . $mSplit[3] . '.';
+                $out[] = '';
+                $out[] = rtrim(trim($mSplit[2]), '. ');
+                continue;
+            }
+            $out[] = $line;
+        }
+        return implode("\n", $out);
+    }
+
+    private function queryVerifiedJournalsExternal(string $query, int $tahunMin, string $asal, string $gayaSitasi = 'APA 7th', int $limit = 15, array $sumberList = []): array
     {
         $refs = [];
         $seenTitles = [];
@@ -824,15 +1246,70 @@ class GeneratorController extends Controller
         }
 
         try {
-            $asalLower = strtolower($asal);
+            $asalLower = strtolower(trim($asal));
             $wantId = str_contains($asalLower, 'indonesia') || str_contains($asalLower, 'nasional') || str_contains($asalLower, 'semua');
             $wantInt = str_contains($asalLower, 'internasional') || str_contains($asalLower, 'global') || str_contains($asalLower, 'semua') || !$wantId;
-            $filterDate = "from_publication_date:{$tahunMin}-01-01,to_publication_date:2026-12-31";
-            $headers = ['User-Agent' => 'SkripsiLab-Academic/2.2 (mailto:support@skripsilabai.com)'];
+            $sumberJoined = strtolower(implode(' ', $sumberList));
+            $strictSinta = str_contains($sumberJoined, 'sinta');
+            $strictScopus = str_contains($sumberJoined, 'scopus');
+            $onlyIndexed = ($strictSinta || $strictScopus) && !str_contains($sumberJoined, 'umum');
+            $doiJournalFilter = $onlyIndexed ? ',has_doi:true,primary_location.source.type:journal' : ',has_doi:true';
+            $filterDate = "from_publication_date:{$tahunMin}-01-01,to_publication_date:2026-12-31" . $doiJournalFilter;
+            $strictIdQuery = $this->buildJournalSearchQuery($query, 5) ?: $query;
+            $broadIdQuery = $this->buildJournalSearchQuery($query, 3) ?: $strictIdQuery;
+            $translatedEn = self::translateAcademicIndonesianToEnglish($query);
+            $enQuery = $this->buildJournalSearchQuery($translatedEn, 5) ?: $strictIdQuery;
+            $broadEnQuery = $this->buildJournalSearchQuery($translatedEn, 3) ?: $enQuery;
+            $headers = ['User-Agent' => 'SkripsiLab-Academic/2.4 (mailto:support@skripsilabai.com)'];
 
-            $parseOpenAlex = function (array $w, string $scope) use ($tahunMin, $gayaSitasi, &$seenTitles): ?array {
+            $normalizeSurnameCase = static function (string $surname): string {
+                $s = trim($surname);
+                if ($s === '') {
+                    return '';
+                }
+                if (mb_strlen($s) > 2 && mb_strtoupper($s, 'UTF-8') === $s) {
+                    return mb_convert_case(mb_strtolower($s, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+                }
+                return $s;
+            };
+
+            // Filter relevansi topik agar hasil melebar yang melenceng jauh (mis. "Filantropi Islam" pada topik "Klasifikasi Komentar Kosmetik Naive Bayes") otomatis ditolak
+            $genericNoiseWords = [
+                'media', 'sosial', 'social', 'indonesia', 'indonesian', 'studi', 'study', 'analisis', 'analysis',
+                'pengembangan', 'development', 'modul', 'module', 'aplikasi', 'application', 'sistem', 'system',
+                'berbasis', 'based', 'produk', 'product', 'products', 'lokal', 'local', 'metode', 'method',
+                'pengaruh', 'effect', 'hubungan', 'relationship', 'evaluasi', 'evaluation', 'implementasi', 'implementation',
+                'pada', 'dalam', 'untuk', 'terhadap', 'dengan', 'menggunakan', 'using', 'web', 'online', 'digital',
+            ];
+            $rawRelevancePool = strtolower($strictIdQuery . ' ' . $enQuery);
+            $coreTopicTokens = [];
+            foreach (preg_split('/[^a-z0-9]+/', $rawRelevancePool) ?: [] as $rt) {
+                if (strlen($rt) >= 4 && !in_array($rt, $genericNoiseWords, true)) {
+                    $coreTopicTokens[$rt] = true;
+                }
+            }
+            $coreTopicList = array_keys($coreTopicTokens);
+            $isRelevantTitle = static function (string $candTitle, string $candVenue = '') use ($coreTopicList): bool {
+                if (empty($coreTopicList)) {
+                    return true;
+                }
+                $hay = strtolower($candTitle . ' ' . $candVenue);
+                foreach ($coreTopicList as $tok) {
+                    $stem = strlen($tok) >= 6 ? substr($tok, 0, 5) : $tok;
+                    if (str_contains($hay, $stem)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            $parseOpenAlex = function (array $w, string $scope) use ($tahunMin, $gayaSitasi, &$seenTitles, $normalizeSurnameCase, $isRelevantTitle): ?array {
                 $title = trim((string) ($w['title'] ?? ''));
                 if ($title === '' || isset($seenTitles[strtolower($title)])) {
+                    return null;
+                }
+                $venueCheck = trim((string) ($w['primary_location']['source']['display_name'] ?? ''));
+                if (!$isRelevantTitle($title, $venueCheck)) {
                     return null;
                 }
                 $year = (int) ($w['publication_year'] ?? 0);
@@ -849,7 +1326,7 @@ class GeneratorController extends Controller
                         continue;
                     }
                     $parts = preg_split('/\s+/', $full) ?: [];
-                    $last = (string) array_pop($parts);
+                    $last = $normalizeSurnameCase((string) array_pop($parts));
                     if ($last === '') {
                         continue;
                     }
@@ -913,9 +1390,9 @@ class GeneratorController extends Controller
 
             if ($wantId) {
                 $resId = Http::timeout(8)->withHeaders($headers)->get('https://api.openalex.org/works', [
-                    'search' => $query,
+                    'search' => $strictIdQuery,
                     'filter' => $filterDate . ',language:id',
-                    'per-page' => $wantInt ? 8 : 14,
+                    'per-page' => $wantInt ? 10 : 18,
                 ]);
                 if ($resId->successful()) {
                     foreach ($resId->json()['results'] ?? [] as $w) {
@@ -927,32 +1404,72 @@ class GeneratorController extends Controller
                         }
                     }
                 }
-            }
-
-            if ($wantInt || count($refs) < 6) {
-                $resInt = Http::timeout(8)->withHeaders($headers)->get('https://api.openalex.org/works', [
-                    'search' => $query,
-                    'filter' => $filterDate,
-                    'per-page' => 12,
-                ]);
-                if ($resInt->successful()) {
-                    foreach ($resInt->json()['results'] ?? [] as $w) {
-                        if (is_array($w)) {
-                            $scope = (($w['language'] ?? '') === 'id') ? 'Indonesia' : 'Internasional';
-                            $item = $parseOpenAlex($w, $scope);
-                            if ($item) {
-                                $refs[] = $item;
+                // Jika hasil bahasa Indonesia spesifik kurang dari 8, perluas dengan 3 kata kunci inti + institusi Indonesia agar bank referensi SINTA/Garuda kaya
+                if (count($refs) < 8) {
+                    $resIdBroad = Http::timeout(8)->withHeaders($headers)->get('https://api.openalex.org/works', [
+                        'search' => $broadIdQuery,
+                        'filter' => $filterDate . ',institutions.country_code:ID',
+                        'per-page' => 12,
+                    ]);
+                    if ($resIdBroad->successful()) {
+                        foreach ($resIdBroad->json()['results'] ?? [] as $w) {
+                            if (is_array($w)) {
+                                $item = $parseOpenAlex($w, 'Indonesia');
+                                if ($item) {
+                                    $refs[] = $item;
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if (count($refs) < 5) {
+            if ($wantInt) {
+                // SELALU gunakan kata kunci Bahasa Inggris ($enQuery) untuk mencari jurnal Internasional bereputasi (Scopus/PubMed/IEEE/Elsevier/Springer)!
+                $intCountBefore = count($refs);
+                $resInt = Http::timeout(8)->withHeaders($headers)->get('https://api.openalex.org/works', [
+                    'search' => $enQuery,
+                    'filter' => $filterDate . ',language:en',
+                    'per-page' => !$wantId ? 18 : 12,
+                ]);
+                if ($resInt->successful()) {
+                    foreach ($resInt->json()['results'] ?? [] as $w) {
+                        if (is_array($w)) {
+                            if (($w['language'] ?? '') === 'id') {
+                                continue;
+                            }
+                            $item = $parseOpenAlex($w, 'Internasional');
+                            if ($item) {
+                                $refs[] = $item;
+                            }
+                        }
+                    }
+                }
+                if ((count($refs) - $intCountBefore) < 6 && $broadEnQuery !== $enQuery) {
+                    $resIntBroad = Http::timeout(8)->withHeaders($headers)->get('https://api.openalex.org/works', [
+                        'search' => $broadEnQuery,
+                        'filter' => $filterDate . ',language:en',
+                        'per-page' => 10,
+                    ]);
+                    if ($resIntBroad->successful()) {
+                        foreach ($resIntBroad->json()['results'] ?? [] as $w) {
+                            if (is_array($w) && (($w['language'] ?? '') !== 'id')) {
+                                $item = $parseOpenAlex($w, 'Internasional');
+                                if ($item) {
+                                    $refs[] = $item;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (count($refs) < 15) {
+                $crQuery = $wantInt ? $broadEnQuery : $broadIdQuery;
                 $cr = Http::timeout(8)->withHeaders($headers)->get('https://api.crossref.org/works', [
-                    'query' => $query,
-                    'filter' => "from-pub-date:{$tahunMin}-01-01,until-pub-date:2026-12-31",
-                    'rows' => 8,
+                    'query' => $crQuery,
+                    'filter' => "from-pub-date:{$tahunMin}-01-01,until-pub-date:2026-12-31,type:journal-article",
+                    'rows' => 12,
                     'select' => 'title,author,container-title,published,volume,issue,page,DOI',
                 ]);
                 if ($cr->successful()) {
@@ -967,7 +1484,7 @@ class GeneratorController extends Controller
                         $apaList = [];
                         $ieeeList = [];
                         foreach (array_slice($authors, 0, 3) as $a) {
-                            $fam = trim((string) ($a['family'] ?? ''));
+                            $fam = $normalizeSurnameCase(trim((string) ($a['family'] ?? '')));
                             $giv = trim((string) ($a['given'] ?? ''));
                             if ($fam === '') {
                                 continue;
@@ -1034,23 +1551,51 @@ class GeneratorController extends Controller
         $topicHash = substr(md5(mb_strtolower(trim((string) $project->judul)) . '|' . mb_strtolower(trim((string) $project->prodi))), 0, 8);
         $sig = "{$tahunMin}|{$asal}|{$gayaSitasi}|{$sumberKey}|{$topicHash}";
 
+        $sigMatched = in_array((string) ($meta['verified_refs_sig'] ?? ''), [$sig, $sig . '|v2', $sig . '|v3'], true);
         if (
             !$forceRefresh
             && !empty($meta['verified_refs'])
             && is_array($meta['verified_refs'])
-            && (($meta['verified_refs_sig'] ?? '') === $sig)
+            && ((($meta['verified_refs_sig'] ?? '') === ($sig . '|v3')) || ($sigMatched && count($meta['verified_refs']) >= 16))
         ) {
             return $meta['verified_refs'];
         }
 
-        $query = $this->buildJournalSearchQuery((string) $project->judul . ' ' . (string) $project->prodi, 6);
-        $fetched = $this->queryVerifiedJournalsExternal($query, $tahunMin, $asal, $gayaSitasi, 15);
+        $sumberArrList = is_array($sitasi['sumber'] ?? null) ? $sitasi['sumber'] : [];
+        $query = $this->buildJournalSearchQuery((string) $project->judul, 6);
+        if (str_word_count($query) < 2) {
+            $query = $this->buildJournalSearchQuery((string) $project->judul . ' ' . (string) $project->prodi, 6);
+        }
+        $fetched = $this->queryVerifiedJournalsExternal($query, $tahunMin, $asal, $gayaSitasi, 20, $sumberArrList);
 
-        // Gabungkan dengan referensi yang pernah disimpan manual oleh mahasiswa (jika masih memenuhi tahunMin)
+        // Query kedua khusus Metodologi / Algoritma / Landasan Teori agar Bab II (2.1.x) & Bab III memiliki bank jurnal metodologis yang kaya & relevan
+        $jLowRef = mb_strtolower((string) $project->judul . ' ' . (string) $project->prodi);
+        $methodFacetQuery = '';
+        if (preg_match('/\b(naive\s+bayes|tf-?idf|sentimen|sentiment|klasifikasi\s+(?:multikelas|teks|komentar)|komentar|nlp)\b/u', $jLowRef)) {
+            $methodFacetQuery = 'klasifikasi teks Naive Bayes TF-IDF preprocessing confusion matrix';
+        } elseif (preg_match('/\b(random\s+forest|decision\s+tree|svm|cnn|yolo|lstm|deep\s+learning|machine\s+learning|clustering|k-means)\b/u', $jLowRef)) {
+            $methodFacetQuery = $this->buildJournalSearchQuery((string) $project->judul . ' evaluasi model akurasi f1 score', 5);
+        } elseif (preg_match('/\b(sistem\s+pendukung\s+keputusan|spk\b|saw\b|topsis|ahp\b|moora)\b/u', $jLowRef)) {
+            $methodFacetQuery = 'sistem pendukung keputusan pembobotan kriteria perangkingan alternatif';
+        } elseif (preg_match('/\b(rancang\s+bangun|perancangan\s+sistem|aplikasi\s+berbasis|black-?box)\b/u', $jLowRef)) {
+            $methodFacetQuery = 'rekayasa perangkat lunak black box testing usability sistem informasi';
+        } elseif (preg_match('/\b(addie|model\s+4d|lkpd|e-modul|media\s+pembelajaran)\b/u', $jLowRef)) {
+            $methodFacetQuery = 'pengembangan media pembelajaran validasi ahli kepraktisan efektivitas N-Gain';
+        } elseif (preg_match('/\b(pasien|klinis|rumah\s+sakit|puskesmas|keperawatan|kedokteran|farmasi)\b/u', $jLowRef)) {
+            $methodFacetQuery = $this->buildJournalSearchQuery((string) $project->judul . ' faktor risiko klinis pasien', 5);
+        } elseif (preg_match('/\b(pengaruh|hubungan|regresi|kualitas\s+pelayanan|kepuasan|kinerja)\b/u', $jLowRef)) {
+            $methodFacetQuery = $this->buildJournalSearchQuery((string) $project->judul . ' validitas reliabilitas regresi signifikan', 5);
+        }
+        if ($methodFacetQuery !== '' && strtolower($methodFacetQuery) !== strtolower($query)) {
+            $fetchedMethod = $this->queryVerifiedJournalsExternal($methodFacetQuery, $tahunMin, $asal, $gayaSitasi, 14, $sumberArrList);
+            $fetched = array_merge($fetched, $fetchedMethod);
+        }
+
+        // Pertahankan referensi tersimpan manual (atau cache dengan signature sama saat offline/test) lalu perkaya hingga 28 jurnal ber-DOI
         $existingSaved = [];
         if (!empty($meta['verified_refs']) && is_array($meta['verified_refs'])) {
             foreach ($meta['verified_refs'] as $oldRef) {
-                if (!is_array($oldRef) || empty($oldRef['manual_saved'])) {
+                if (!is_array($oldRef) || (empty($oldRef['manual_saved']) && !$sigMatched)) {
                     continue;
                 }
                 $oldRef['formatted'] = $this->formatVerifiedReferenceEntry($oldRef, $gayaSitasi);
@@ -1070,11 +1615,11 @@ class GeneratorController extends Controller
                 $merged[] = $f;
             }
         }
-        $merged = array_slice($merged, 0, 20);
+        $merged = array_slice($merged, 0, 28);
 
         if (!empty($merged)) {
             $meta['verified_refs'] = $merged;
-            $meta['verified_refs_sig'] = $sig;
+            $meta['verified_refs_sig'] = $sig . '|v3';
             $project->citation_validation = json_encode($meta, JSON_UNESCAPED_UNICODE);
             try {
                 if ($project->exists) {
@@ -1105,7 +1650,7 @@ class GeneratorController extends Controller
                 : "[Sitasi teks ({$guide['label']}): {$citeNarr} atau {$citeParen}]";
             $lines[] = "{$hint} {$formatted}";
         }
-        return array_slice($lines, 0, 15);
+        return array_slice($lines, 0, 26);
     }
 
     private function extractProjectBenangMerah(Project $project): string
@@ -1357,30 +1902,79 @@ class GeneratorController extends Controller
 
         $projMeta = $this->getProjectMeta($project);
         $gayaSitasi = (string) ($projMeta['sitasi']['gaya'] ?? 'APA 7th');
+        $bahasaCh = strtolower((string) ($projMeta['sitasi']['bahasa'] ?? 'Indonesia'));
+        $isEnglishCh = str_contains($bahasaCh, 'inggris') || str_contains($bahasaCh, 'english');
+        $formatNomorCh = (string) ($projMeta['format_nomor'] ?? '1.1');
+        $useAlphaCh = str_starts_with(strtoupper(trim($formatNomorCh)), 'A');
 
-        // 1. Bersihkan sisa LaTeX, judul bab ganda, bocoran prompt, kata Inggris sisipan, & frasa klise pembuka AI
+        // 1. Bersihkan sisa LaTeX, komentar meta AI, judul bab ganda, bocoran prompt, & pecah caption Tabel inline
         $content = $this->formatAcademicMathText($content);
+        $content = (string) preg_replace('/^\s*(?:Karena\s+sub-?bab\s+ini\s+masih|Berikut\s+(?:adalah\s+)?hasil\s+revisi|Tentu,?\s+berikut|Catatan\s+Revisi\s*:|Penjelasan\s+Revisi\s*:)[^\n]*\n+/imu', '', $content);
         // Hapus baris judul BAB ganda di awal konten (karena header BAB I-V sudah dicetak otomatis oleh sistem)
-        $content = (string) preg_replace('/^\s*(?:#+\s*)?BAB\s+[IVX0-9]+(?:\s+[^\n]{0,80})?\s*\n+/i', '', $content);
+        $content = (string) preg_replace('/^\s*(?:#+\s*)?(?:BAB|CHAPTER)\s+[IVX0-9]+(?:\s+[^\n]{0,80})?\s*\n+/i', '', $content);
         // Gabungkan kembali sitasi yang terlanjur terpotong baris tepat setelah "et al." / "dkk."
         $content = (string) preg_replace('/\b(et\s+al\.|dkk\.)\s*\n+\s*(\(\d{4}[a-z]?\))/i', '$1 $2', $content);
+        // Normalisasi nama belakang penulis sitasi HURUF KAPITAL penuh menjadi Title Case (contoh: MALIK et al. (2026) -> Malik et al. (2026))
+        $content = (string) preg_replace_callback('/\b([A-Z]{4,})(\s+et\s+al\.|\s+dkk\.|\s*,\s*(?:19|20)\d{2}|\s*\((?:19|20)\d{2}\))/u', function ($mc) {
+            $word = $mc[1];
+            if (in_array($word, ['BMKG', 'KEMENKES', 'KEMENDIKBUD', 'BPOM', 'BPJS', 'UNICEF', 'UNESCO', 'ASEAN', 'APJII', 'OJK', 'BPS', 'WHO', 'IEEE', 'SINTA', 'CURB', 'SPSS', 'ANOVA', 'TFIDF'], true)) {
+                return $mc[0];
+            }
+            return mb_convert_case(mb_strtolower($word), MB_CASE_TITLE, 'UTF-8') . $mc[2];
+        }, $content);
+        $content = $this->splitInlineTableCaptions($content);
 
+        // Hanya ganti klise & kata sisipan Inggris->Indonesia bila bahasa penulisan BUKAN Bahasa Inggris!
         $clicheMap = [
-            '/^Di era digital saat ini,?\s+/im' => 'Dalam perkembangan teknologi digital mutakhir, ',
-            '/^Di era globalisasi saat ini,?\s+/im' => 'Dalam dinamika perkembangan global mutakhir, ',
-            '/^Tidak dapat dipungkiri bahwa\s+/im' => 'Secara empiris, ',
-            '/\bmemegang peranan krusial\b/i' => 'berperan penting',
-            '/\bdalam bank referensi proyek ini\b/i' => 'dalam kajian literatur terdahulu',
-            '/\bbank referensi proyek ini\b/i' => 'kajian literatur terdahulu',
-            '/\bbank referensi terverifikasi\b/i' => 'literatur ilmiah terdahulu',
-            '/\bincreasingly\b/i' => 'semakin',
-            '/\bsignificantly\b/i' => 'secara signifikan',
-            '/\beffectively\b/i' => 'secara efektif',
-            '/\bconsequently\b/i' => 'sebagai konsekuensinya',
-            '/\bfurthermore\b/i' => 'lebih lanjut',
+            '/\bdalam bank referensi proyek ini\b/i' => $isEnglishCh ? 'in prior scholarly literature' : 'dalam kajian literatur terdahulu',
+            '/\bbank referensi proyek ini\b/i' => $isEnglishCh ? 'prior scholarly literature' : 'kajian literatur terdahulu',
+            '/\bbank referensi terverifikasi\b/i' => $isEnglishCh ? 'peer-reviewed literature' : 'literatur ilmiah terdahulu',
         ];
+        if (!$isEnglishCh) {
+            $clicheMap = array_merge($clicheMap, [
+                '/^Di era digital saat ini,?\s+/im' => 'Dalam perkembangan teknologi digital mutakhir, ',
+                '/^Di era globalisasi saat ini,?\s+/im' => 'Dalam dinamika perkembangan global mutakhir, ',
+                '/^Tidak dapat dipungkiri bahwa\s+/im' => 'Secara empiris, ',
+                '/\bmemegang peranan krusial\b/i' => 'berperan penting',
+                '/\bincreasingly\b/i' => 'semakin',
+                '/\bsignificantly\b/i' => 'secara signifikan',
+                '/\beffectively\b/i' => 'secara efektif',
+                '/\bconsequently\b/i' => 'sebagai konsekuensinya',
+                '/\bfurthermore\b/i' => 'lebih lanjut',
+            ]);
+        }
         foreach ($clicheMap as $pat => $rep) {
             $content = (string) preg_replace($pat, $rep, $content);
+        }
+
+        // Konversi deterministik Format Penomoran Sub-Bab ("A.", "A.1", "I.A") bila AI masih menulis desimal 1.1 / 1.1.1
+        $fmtModeUpper = strtoupper(trim($formatNomorCh));
+        if (in_array($fmtModeUpper, ['A.', 'A.1', 'I.A'], true) && empty($projMeta['struktur_kustom'])) {
+            $chapDigit = preg_replace('/\D/', '', $chapter);
+            if ($chapDigit !== '') {
+                $alphaPool = range('A', 'Z');
+                $romanPool = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+                $content = (string) preg_replace_callback('/^(' . preg_quote($chapDigit, '/') . ')\.(\d+)(?:\.(\d+))?\.?\s+([^\n]+)$/m', function ($mh) use ($alphaPool, $romanPool, $fmtModeUpper) {
+                    $subIdx = max(1, (int) $mh[2]);
+                    $letter = $alphaPool[$subIdx - 1] ?? (string) $subIdx;
+                    if (!empty($mh[3])) {
+                        $childIdx = max(1, (int) $mh[3]);
+                        if ($fmtModeUpper === 'A.1') {
+                            return $letter . '.' . $childIdx . ' ' . trim($mh[4]);
+                        }
+                        if ($fmtModeUpper === 'I.A') {
+                            $childLetter = $alphaPool[$childIdx - 1] ?? (string) $childIdx;
+                            return $childLetter . '. ' . trim($mh[4]);
+                        }
+                        return $childIdx . '. ' . trim($mh[4]);
+                    }
+                    if ($fmtModeUpper === 'I.A') {
+                        $rom = $romanPool[$subIdx - 1] ?? $letter;
+                        return $rom . '. ' . trim($mh[4]);
+                    }
+                    return $letter . '. ' . trim($mh[4]);
+                }, $content);
+            }
         }
 
         // 2. Pecah paragraf raksasa (>880 karakter) secara natural di batas kalimat (menghindari wall-of-text 16 baris!)
@@ -1412,9 +2006,15 @@ class GeneratorController extends Controller
                     if (!empty($bank[0]['in_text']) && !empty($bank[0]['year'])) {
                         $citeToken = $this->formatVerifiedInTextCitation($bank[0], $gayaSitasi, 1, false);
                         $guideFirst = $this->buildCitationStyleGuide($gayaSitasi);
-                        $trim = $guideFirst['is_numbered']
-                            ? rtrim($trim, '. ') . ". Urgensi kajian empiris tersebut sejalan dengan temuan penelitian terdahulu {$citeToken}."
-                            : rtrim($trim, '. ') . ". Urgensi kajian empiris tersebut sejalan dengan temuan {$citeToken}.";
+                        if ($isEnglishCh) {
+                            $trim = $guideFirst['is_numbered']
+                                ? rtrim($trim, '. ') . ". The empirical urgency of this study aligns with prior findings {$citeToken}."
+                                : rtrim($trim, '. ') . ". The empirical urgency of this study aligns with findings reported by {$citeToken}.";
+                        } else {
+                            $trim = $guideFirst['is_numbered']
+                                ? rtrim($trim, '. ') . ". Urgensi kajian empiris tersebut sejalan dengan temuan penelitian terdahulu {$citeToken}."
+                                : rtrim($trim, '. ') . ". Urgensi kajian empiris tersebut sejalan dengan temuan {$citeToken}.";
+                        }
                     }
                 }
             }
@@ -1570,11 +2170,201 @@ class GeneratorController extends Controller
     }
 
     /**
+     * Kompilasi penuh DAFTAR PUSTAKA 1-to-1 dari seluruh sitasi Bab I–V + Bank Referensi DOI Terverifikasi
+     * sehingga Proposal (Bab I–III) minimal memuat 15–24+ referensi ilmiah lengkap dan Skripsi 20–30+ referensi (anti cuma 3 sitasi!).
+     */
+    private function compileCompleteProjectDaftarPustaka(Project $project, string $model = 'auto'): string
+    {
+        $meta = $this->getProjectMeta($project);
+        $sitasi = $meta['sitasi'] ?? [];
+        $gayaSitasi = (string) ($sitasi['gaya'] ?? 'APA 7th');
+        $tahunMin = !empty($sitasi['tahun_min']) ? (string) $sitasi['tahun_min'] : '2023';
+        $asalRef = (string) ($sitasi['asal'] ?? 'Indonesia + Internasional');
+
+        $b1 = self::safeStripHtmlTags((string) ($project->bab1_content ?? ''));
+        $b2 = self::safeStripHtmlTags((string) ($project->bab2_content ?? ''));
+        $b3 = self::safeStripHtmlTags((string) ($project->bab3_content ?? ''));
+        $b4 = self::safeStripHtmlTags((string) ($project->bab4_content ?? ''));
+        $b5 = self::safeStripHtmlTags((string) ($project->bab5_content ?? ''));
+
+        $allText = trim($b1 . "\n\n" . $b2 . "\n\n" . $b3 . "\n\n" . $b4 . "\n\n" . $b5);
+        if (mb_strlen($allText) < 250) {
+            return trim((string) ($project->daftar_pustaka ?? ''));
+        }
+
+        $citationsList = $this->extractInTextCitations($allText);
+        [$verifiedMatched, $unmatchedCits] = $this->buildVerifiedMatchedDaftarPustaka($project, $citationsList, $gayaSitasi);
+
+        // Bangun ringkasan konteks menyeluruh dari SEMUA bab (terutama Bab II Penelitian Terdahulu & Landasan Teori)
+        $chapterExcerpts = trim(
+            ($b1 !== '' ? "[BAB I]:\n" . Str::limit($b1, 4200, '') . "\n\n" : '') .
+            ($b2 !== '' ? "[BAB II - TEORI & PENELITIAN TERDAHULU]:\n" . Str::limit($b2, 7800, '') . "\n\n" : '') .
+            ($b3 !== '' ? "[BAB III - METODOLOGI]:\n" . Str::limit($b3, 3200, '') . "\n\n" : '') .
+            ($b4 !== '' ? "[BAB IV - PEMBAHASAN]:\n" . Str::limit($b4, 3200, '') : '')
+        );
+
+        $verifiedBlock = !empty($verifiedMatched)
+            ? "\nENTRI REFERENSI TERVERIFIKASI DENGAN DOI ASLI (WAJIB DISERTAKAN 100% UTUH TANPA MENGUBAH PENULIS/TAHUN/DOI):\n- " . implode("\n- ", $verifiedMatched) . "\n"
+            : '';
+
+        $citationsBlock = !empty($unmatchedCits)
+            ? "\nSELURUH SITASI LAIN YANG MUNCUL DI BAB I–V & TABEL PENELITIAN TERDAHULU (WAJIB DIBUATKAN ENTRI DAFTAR PUSTAKA LENGKAP SATU PER SATU — JANGAN ADA SATU PUN YANG TERLEWAT!):\n- " . implode("\n- ", $unmatchedCits) . "\n"
+            : (!empty($citationsList) ? "\nDAFTAR SITASI ASLI YANG MUNCUL DALAM NASKAH:\n- " . implode("\n- ", $citationsList) . "\n" : '');
+
+        $refUploadNote = !empty($meta['referensi_khusus'])
+            ? "\nREFERENSI WAJIB DARI UNGGAHAN MAHASISWA (WAJIB MASUK KE DAFTAR PUSTAKA):\n" . Str::limit((string) $meta['referensi_khusus'], 2500, '') . "\n"
+            : '';
+
+        $styleGuide = $this->buildCitationStyleGuide($gayaSitasi);
+        $minTargetRefs = ($b4 !== '' || $b5 !== '') ? 20 : (($b2 !== '' && $b3 !== '') ? 15 : 8);
+
+        $prompt = "Tulis DAFTAR PUSTAKA lengkap dan komprehensif dalam format {$gayaSitasi} untuk naskah ilmiah berjudul '{$project->judul}' (Program Studi: {$project->prodi}).\n"
+            . "Asal Referensi: {$asalRef} | Tahun Terbit Minimum Utama: {$tahunMin}–2026 (tetap WAJIB sertakan buku metodologi/teori induk atau instrumen baku yang benar-benar disitasi di dalam naskah).\n"
+            . $verifiedBlock
+            . $citationsBlock
+            . $refUploadNote
+            . "\nATURAN MUTLAK STANDAR DOSEN PEMBIMBING SKRIPSI:\n"
+            . "1. WAJIB menyertakan SELURUH ENTRI REFERENSI TERVERIFIKASI ber-DOI di atas secara utuh tanpa menghapus satu pun!\n"
+            . "2. WAJIB membuatkan entri bibliografi lengkap untuk SETIAP sitasi pada daftar 'SELURUH SITASI LAIN YANG MUNCUL DI BAB I–V & TABEL PENELITIAN TERDAHULU' di atas berdasarkan konteks pembahasannya di naskah (minimal {$minTargetRefs} referensi apabila tersedia di naskah). DILARANG KERAS hanya menulis 3–5 referensi!\n"
+            . "3. Format setiap baris WAJIB mematuhi gaya {$styleGuide['label']}: {$styleGuide['bib_rule']}\n"
+            . "   Contoh: {$styleGuide['bib_example']}\n"
+            . "4. Penulisan nama belakang penulis wajib Title Case rapi (contoh: Malik, S. H. S., BUKAN huruf kapital semua MALIK).\n"
+            . "5. Untuk gaya APA/Harvard/Chicago, apit nama jurnal ilmiah dan nomor volume dengan satu tanda bintang miring (*Nama Jurnal*, *12*(2)).\n"
+            . "6. DILARANG mengarang link DOI palsu untuk buku/regulasi/laporan yang tidak memiliki DOI.\n"
+            . "7. LANGSUNG tulis baris referensi pertama ({$styleGuide['sort_instruction']}) TANPA kalimat pengantar.\n\n"
+            . "CUPLIKAN NASKAH LINTAS BAB:\n" . $chapterExcerpts;
+
+        $cleaned = '';
+        try {
+            $rawDp = $this->ai->generateText($prompt, $model);
+            $cleaned = $this->cleanDaftarPustaka($rawDp, $tahunMin, $gayaSitasi, $citationsList);
+        } catch (Throwable $e) {
+            Log::warning('compileCompleteProjectDaftarPustaka AI notice: ' . $e->getMessage());
+            $cleaned = trim((string) ($project->daftar_pustaka ?? ''));
+        }
+
+        // Gabungkan dengan seluruh entri verifiedMatched agar 0% referensi ber-DOI hilang
+        $dpLines = $cleaned !== ''
+            ? array_values(array_filter(array_map('trim', explode("\n", $cleaned)), fn ($l) => mb_strlen($l) >= 15))
+            : [];
+        $existingLower = strtolower(implode("\n", $dpLines));
+
+        foreach ($verifiedMatched as $vm) {
+            $doiKey = preg_match('#https?://doi\.org/[^\s]+#i', $vm, $dm)
+                ? strtolower($dm[0])
+                : strtolower(mb_substr(str_replace('*', '', $vm), 0, 42));
+            if ($doiKey !== '' && !str_contains($existingLower, $doiKey)) {
+                $dpLines[] = $vm;
+                $existingLower .= "\n" . strtolower($vm);
+            }
+        }
+
+        // Jika masih ada sitasi di naskah yang belum tercakup sama sekali di Daftar Pustaka (mis. AI gagal/terlewat), cari cepat di Crossref/OpenAlex per penulis+tahun
+        $gayaLower = strtolower($gayaSitasi);
+        $isNumbered = str_contains($gayaLower, 'ieee') || str_contains($gayaLower, 'vancouver');
+        if (!$isNumbered && count($unmatchedCits) > 0 && count($dpLines) < max(12, count($citationsList))) {
+            $lookupCount = 0;
+            $topicShort = $this->buildJournalSearchQuery((string) $project->judul, 3);
+            foreach ($unmatchedCits as $uCit) {
+                if ($lookupCount >= 6) {
+                    break;
+                }
+                if (!preg_match('/^([A-Za-zÀ-ÿ\'\-]{3,}).*?\b((?:19|20)\d{2})\b/u', trim((string) $uCit), $mu)) {
+                    continue;
+                }
+                $uSurname = trim($mu[1]);
+                $uYear = (int) $mu[2];
+                if (str_contains($existingLower, strtolower($uSurname)) && str_contains($existingLower, (string) $uYear)) {
+                    continue;
+                }
+                $lookupCount++;
+                try {
+                    $crSingle = Http::timeout(4)
+                        ->withHeaders(['User-Agent' => 'SkripsiLab-Academic/2.4 (mailto:support@skripsilabai.com)'])
+                        ->get('https://api.crossref.org/works', [
+                            'query.author' => $uSurname,
+                            'query.bibliographic' => $topicShort,
+                            'filter' => "from-pub-date:{$uYear}-01-01,until-pub-date:{$uYear}-12-31",
+                            'rows' => 1,
+                            'select' => 'title,author,container-title,published,volume,issue,page,DOI',
+                        ]);
+                    if ($crSingle->successful()) {
+                        $crItem = $crSingle->json()['message']['items'][0] ?? null;
+                        if (is_array($crItem) && !empty($crItem['title'][0])) {
+                            $cAuthors = $crItem['author'] ?? [];
+                            $apaL = [];
+                            $ieeeL = [];
+                            $firstFam = '';
+                            foreach (array_slice($cAuthors, 0, 3) as $ca) {
+                                $fam = trim((string) ($ca['family'] ?? ''));
+                                if ($fam === '') {
+                                    continue;
+                                }
+                                if (mb_strlen($fam) > 2 && mb_strtoupper($fam, 'UTF-8') === $fam) {
+                                    $fam = mb_convert_case(mb_strtolower($fam, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+                                }
+                                if ($firstFam === '') {
+                                    $firstFam = $fam;
+                                }
+                                $giv = trim((string) ($ca['given'] ?? ''));
+                                $init = $giv !== '' ? strtoupper(mb_substr($giv, 0, 1)) . '.' : '';
+                                $apaL[] = trim($fam . ($init !== '' ? ', ' . $init : ''));
+                                $ieeeL[] = trim(($init !== '' ? $init . ' ' : '') . $fam);
+                            }
+                            if (!empty($apaL) && stripos(implode(' ', $apaL), $uSurname) !== false) {
+                                $entryRef = [
+                                    'in_text' => $firstFam,
+                                    'first_surname' => $firstFam,
+                                    'year' => $uYear,
+                                    'authors_apa' => count($apaL) > 1 ? implode(', ', array_slice($apaL, 0, -1)) . ', & ' . end($apaL) : $apaL[0],
+                                    'authors_ieee' => count($ieeeL) > 2 ? $ieeeL[0] . ' et al.' : implode(' and ', $ieeeL),
+                                    'title' => trim((string) $crItem['title'][0]),
+                                    'venue' => trim((string) ($crItem['container-title'][0] ?? 'Academic Journal')),
+                                    'vol' => trim((string) ($crItem['volume'] ?? '')),
+                                    'iss' => trim((string) ($crItem['issue'] ?? '')),
+                                    'pages' => trim((string) ($crItem['page'] ?? '')),
+                                    'doi' => !empty($crItem['DOI']) ? 'https://doi.org/' . $crItem['DOI'] : '',
+                                ];
+                                $fmtLine = $this->formatVerifiedReferenceEntry($entryRef, $gayaSitasi, count($dpLines) + 1);
+                                $dpLines[] = $fmtLine;
+                                $existingLower .= "\n" . strtolower($fmtLine);
+                            }
+                        }
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+        }
+
+        // Normalisasi huruf kapital berlebih di awal baris (MALIK, S. H. S. -> Malik, S. H. S.) & urutkan alfabetis untuk APA/Harvard/Chicago
+        $dpLines = array_values(array_unique(array_map(function (string $line): string {
+            return (string) preg_replace_callback('/^([A-Z]{3,})(,\s+[A-Z]\.)/u', function ($mCap) {
+                if (in_array($mCap[1], ['WHO', 'BPS', 'OJK', 'BMKG', 'BPOM', 'BPJS', 'IEEE', 'UNICEF', 'UNESCO', 'APJII', 'ASEAN'], true)) {
+                    return $mCap[0];
+                }
+                return mb_convert_case(mb_strtolower($mCap[1], 'UTF-8'), MB_CASE_TITLE, 'UTF-8') . $mCap[2];
+            }, trim($line));
+        }, $dpLines)));
+
+        if (!$isNumbered && count($dpLines) > 1) {
+            sort($dpLines, SORT_NATURAL | SORT_FLAG_CASE);
+        }
+
+        return implode("\n", $dpLines);
+    }
+
+    /**
      * Sinkronisasi otomatis entri jurnal terverifikasi (DOI asli) yang dikutip di Bab I-V ke Daftar Pustaka.
      */
-    private function syncVerifiedDaftarPustakaAutomatically(Project $project, string $gayaSitasi, string $tahunMin): void
+    private function syncVerifiedDaftarPustakaAutomatically(Project $project, string $gayaSitasi = '', string $tahunMin = ''): void
     {
-        $allBody = strip_tags(
+        if ($gayaSitasi === '' || $tahunMin === '') {
+            $metaSync = $this->getProjectMeta($project);
+            $sitSync = $metaSync['sitasi'] ?? [];
+            $gayaSitasi = $gayaSitasi !== '' ? $gayaSitasi : (string) ($sitSync['gaya'] ?? 'APA 7th');
+            $tahunMin = $tahunMin !== '' ? $tahunMin : (string) ($sitSync['tahun_min'] ?? '2023');
+        }
+        $allBody = self::safeStripHtmlTags(
             (string) $project->bab1_content . ' ' .
             (string) $project->bab2_content . ' ' .
             (string) $project->bab3_content . ' ' .
@@ -1614,6 +2404,14 @@ class GeneratorController extends Controller
         }
 
         if ($added) {
+            $dpLines = array_map(function (string $line): string {
+                return (string) preg_replace_callback('/^([A-Z]{3,})(,\s+[A-Z]\.)/u', function ($mCap) {
+                    if (in_array($mCap[1], ['WHO', 'BPS', 'OJK', 'BMKG', 'BPOM', 'BPJS', 'IEEE', 'UNICEF', 'UNESCO', 'APJII', 'ASEAN'], true)) {
+                        return $mCap[0];
+                    }
+                    return mb_convert_case(mb_strtolower($mCap[1], 'UTF-8'), MB_CASE_TITLE, 'UTF-8') . $mCap[2];
+                }, trim($line));
+            }, $dpLines);
             $gayaLower = strtolower($gayaSitasi);
             if (!str_contains($gayaLower, 'ieee') && !str_contains($gayaLower, 'vancouver')) {
                 sort($dpLines, SORT_NATURAL | SORT_FLAG_CASE);
@@ -1623,48 +2421,61 @@ class GeneratorController extends Controller
     }
 
     /**
-     * Ekstrak daftar isi terstruktur dari isi bab proyek (dinamis & dibedakan Proposal vs Skripsi)
+     * Ekstrak daftar isi terstruktur dari isi bab proyek (dinamis & dibedakan Proposal vs Skripsi + mendukung format nomor halaman kampus)
      */
     private function extractTocItemsForProject(Project $project, bool $isProposal = false): array
     {
         $hasTables = !empty($this->extractTablesForProject($project, $isProposal));
         $hasFigures = !empty($this->extractFiguresForProject($project, $isProposal));
+        $projMetaToc = $this->getProjectMeta($project);
+        $pageNumFmtToc = strtolower(trim((string) ($projMetaToc['doc_format']['page_num_format'] ?? $projMetaToc['format_nomor_halaman'] ?? 'romawi_kecil_arab')));
+        $fmtFrontPage = function (int $idx) use ($pageNumFmtToc): string {
+            if ($pageNumFmtToc === 'arab_semua') {
+                return (string) $idx;
+            }
+            if ($pageNumFmtToc === 'romawi_besar_arab') {
+                return strtoupper($this->toRomanLower($idx));
+            }
+            return $this->toRomanLower($idx);
+        };
 
         $items = [
-            ['label' => 'HALAMAN JUDUL', 'page' => 'i', 'level' => 1],
+            ['label' => 'HALAMAN JUDUL', 'page' => $fmtFrontPage(1), 'level' => 1],
         ];
         $romanIdx = 2;
 
         if ($isProposal) {
-            $items[] = ['label' => 'LEMBAR PERSETUJUAN PROPOSAL', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
-            $items[] = ['label' => 'KATA PENGANTAR', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'LEMBAR PERSETUJUAN PROPOSAL', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'KATA PENGANTAR', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
             $tocStartRoman = $romanIdx;
-            $items[] = ['label' => 'DAFTAR ISI', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'DAFTAR ISI', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
         } else {
-            $items[] = ['label' => 'LEMBAR PENGESAHAN', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
-            $items[] = ['label' => 'SURAT PERNYATAAN KEASLIAN', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
-            $items[] = ['label' => 'ABSTRAK', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
-            $items[] = ['label' => 'ABSTRACT', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
-            $items[] = ['label' => 'KATA PENGANTAR', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'LEMBAR PENGESAHAN', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'SURAT PERNYATAAN KEASLIAN', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'ABSTRAK', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'ABSTRACT', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'KATA PENGANTAR', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
             $tocStartRoman = $romanIdx;
-            $items[] = ['label' => 'DAFTAR ISI', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'DAFTAR ISI', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
         }
 
         $afterTocIndices = [];
         if ($hasTables) {
             $afterTocIndices[] = count($items);
-            $items[] = ['label' => 'DAFTAR TABEL', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'DAFTAR TABEL', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
         }
         if ($hasFigures) {
             $afterTocIndices[] = count($items);
-            $items[] = ['label' => 'DAFTAR GAMBAR', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'DAFTAR GAMBAR', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
         }
 
         $lampiranList = $this->extractLampiranForProject($project, $isProposal);
         if (!empty($lampiranList)) {
             $afterTocIndices[] = count($items);
-            $items[] = ['label' => 'DAFTAR LAMPIRAN', 'page' => $this->toRomanLower($romanIdx++), 'level' => 1];
+            $items[] = ['label' => 'DAFTAR LAMPIRAN', 'page' => $fmtFrontPage($romanIdx++), 'level' => 1];
         }
+
+        $arabOffset = ($pageNumFmtToc === 'arab_semua') ? ($romanIdx - 1) : 0;
 
         $pageMap = $this->computeDynamicChapterPages($project, $isProposal);
         $chapters = [
@@ -1683,7 +2494,7 @@ class GeneratorController extends Controller
                 continue;
             }
 
-            $basePage = $pageMap[$key]['start'];
+            $basePage = $pageMap[$key]['start'] + $arabOffset;
             $chapPages = $pageMap[$key]['count'];
             $items[] = [
                 'label' => "BAB {$info['num']} {$info['title']}",
@@ -1695,7 +2506,7 @@ class GeneratorController extends Controller
             $totalLines = max(1, count($lines));
             $inFenceToc = false;
             foreach ($lines as $lIdx => $line) {
-                $clean = trim(strip_tags($line));
+                $clean = trim(self::safeStripHtmlTags($line));
                 if (str_starts_with($clean, '```')) {
                     $inFenceToc = !$inFenceToc;
                     continue;
@@ -1705,15 +2516,15 @@ class GeneratorController extends Controller
                 }
                 if (preg_match('/^(\d+\.\d+)\.?\s+(.+)$/', $clean, $m)) {
                     $subPage = $basePage + (int) floor(($lIdx / $totalLines) * $chapPages);
-                    $subPage = min($pageMap[$key]['end'], max($basePage, $subPage));
+                    $subPage = min($pageMap[$key]['end'] + $arabOffset, max($basePage, $subPage));
                     $items[] = [
                         'label' => $m[1] . ' ' . trim($m[2]),
                         'page' => (string) $subPage,
                         'level' => 2,
                     ];
-                } elseif (preg_match('/^([A-Z]\.)\s+([A-Z][^\n]{2,110})$/', $clean, $m)) {
+                } elseif (preg_match('/^([A-Z]\.|(?:I|II|III|IV|V|VI|VII|VIII|IX|X)\.)\s+([A-ZÀ-Ÿ][^\n]{2,110})$/u', $clean, $m)) {
                     $subPage = $basePage + (int) floor(($lIdx / $totalLines) * $chapPages);
-                    $subPage = min($pageMap[$key]['end'], max($basePage, $subPage));
+                    $subPage = min($pageMap[$key]['end'] + $arabOffset, max($basePage, $subPage));
                     $items[] = [
                         'label' => $m[1] . ' ' . trim($m[2]),
                         'page' => (string) $subPage,
@@ -1724,11 +2535,11 @@ class GeneratorController extends Controller
         }
 
         if (!empty(trim((string) $project->daftar_pustaka))) {
-            $items[] = ['label' => 'DAFTAR PUSTAKA', 'page' => (string) ($pageMap['daftar_pustaka']['start'] ?? 1), 'level' => 1];
+            $items[] = ['label' => 'DAFTAR PUSTAKA', 'page' => (string) (($pageMap['daftar_pustaka']['start'] ?? 1) + $arabOffset), 'level' => 1];
         }
 
         if (!empty($lampiranList)) {
-            $items[] = ['label' => 'LAMPIRAN', 'page' => (string) $lampiranList[0]['page'], 'level' => 1];
+            $items[] = ['label' => 'LAMPIRAN', 'page' => (string) (((int) $lampiranList[0]['page']) + $arabOffset), 'level' => 1];
         }
 
         // Sesuaikan penomoran Romawi DAFTAR TABEL/GAMBAR/LAMPIRAN ketika DAFTAR ISI merentang >= 2 halaman A4 (28 baris/halaman)
@@ -1737,7 +2548,7 @@ class GeneratorController extends Controller
             $nextRoman = $tocStartRoman + $tocPages;
             foreach ($afterTocIndices as $idxPos) {
                 if (isset($items[$idxPos])) {
-                    $items[$idxPos]['page'] = $this->toRomanLower($nextRoman++);
+                    $items[$idxPos]['page'] = $fmtFrontPage($nextRoman++);
                 }
             }
         }
@@ -1802,7 +2613,11 @@ class GeneratorController extends Controller
      */
     private function linkifyDaftarPustakaHtml(string $text): string
     {
-        $safe = $this->pdfSafeText($text);
+        $normalized = trim($text);
+        if (!str_contains($normalized, '*') && preg_match('/^(.+?\((?:19|20)\d{2}[a-z]?\)\.\s+[^.?!]{8,240}\.\s+)([^.,\d]{4,95}),\s*(\d{1,4})(\([^)]+\))?(.*)$/u', $normalized, $jm)) {
+            $normalized = $jm[1] . '*' . trim($jm[2]) . '*, *' . $jm[3] . '*' . ($jm[4] ?? '') . ($jm[5] ?? '');
+        }
+        $safe = $this->pdfSafeText($normalized);
         // Ubah URL penuh (https://doi.org/... atau https://...) menjadi hyperlink biru bergaris bawah
         $safe = preg_replace_callback(
             '/(https?:\/\/[^\s<>"]+)/i',
@@ -1842,7 +2657,7 @@ class GeneratorController extends Controller
         $chapters = $isProposal ? ['bab1', 'bab2', 'bab3'] : ['bab1', 'bab2', 'bab3', 'bab4', 'bab5'];
 
         foreach ($chapters as $key) {
-            $content = (string) ($project->{$key . '_content'} ?? '');
+            $content = $this->splitInlineTableCaptions((string) ($project->{$key . '_content'} ?? ''));
             if (empty(trim($content)) || empty($pageMap[$key]['count'])) {
                 continue;
             }
@@ -1855,7 +2670,7 @@ class GeneratorController extends Controller
             $seen = [];
 
             foreach ($lines as $lIdx => $line) {
-                $trimmed = trim(strip_tags($line));
+                $trimmed = trim(self::safeStripHtmlTags($line));
                 if (str_starts_with($trimmed, '```')) {
                     $inCode = !$inCode;
                     continue;
@@ -1865,7 +2680,7 @@ class GeneratorController extends Controller
                 }
                 if (preg_match('/^(?:\*{1,2}|<strong[^>]*>)?Tabel\s+(\d+\.\d+[\w\.\-]*)\s*[:\-\s]*(.*?)(?:\*{1,2}|<\/strong>)?$/i', $trimmed, $m)) {
                     $rawTitle = trim(ltrim($m[2], ":- \t"));
-                    if (mb_strlen($rawTitle) > 95 || preg_match('/memperlihatkan|menunjukkan|dapat dilihat|mengindikasikan|menyajikan|mereduksi|berkontribusi|berdasarkan tabel|terlihat pada|membuktikan|menjelaskan|menerangkan|diperoleh|dihasilkan/i', $rawTitle)) {
+                    if (mb_strlen($rawTitle) > 115 || preg_match('/^(?:memperlihatkan|menunjukkan|dapat dilihat|mengindikasikan|membuktikan|menjelaskan|menerangkan)\b|\b(?:menunjukkan bahwa|dapat dilihat|berdasarkan tabel|terlihat pada)\b/i', $rawTitle)) {
                         continue;
                     }
                     $num = $m[1];
@@ -1933,12 +2748,69 @@ class GeneratorController extends Controller
     }
 
     /**
-     * Klasifikasi simbol flowchart standar ANSI / ISO 5807 berdasarkan fungsi tahapan
+     * Normalisasi daftar node diagram berdasarkan rumpun keilmuan:
+     * - Jurusan non-IT/non-Teknik menggunakan Bagan Alur Penelitian Akademik (kotak persegi panjang seragam tanpa oval MULAI/SELESAI, tanpa jajar genjang, tanpa belah ketupat p-hacking).
+     * - Jurusan IT/Teknik menggunakan Flowchart Sistem/Rekayasa standar ANSI/ISO 5807.
+     *
+     * @return array{0: array<int, string>, 1: int} [normalizedNodes, decisionIdx]
      */
-    private function classifyFlowchartNode(string $nodeText, int $idx, int $total, bool $isFramework, int $decisionIdx): string
+    private function prepareAcademicDiagramNodes(array $nodes, bool $isFramework, bool $useAnsiSymbols): array
+    {
+        $cleanNodes = array_values(array_filter(array_map('trim', $nodes), fn ($n) => $n !== ''));
+        if (empty($cleanNodes)) {
+            return [[], -1];
+        }
+
+        if (!$isFramework && !$useAnsiSymbols) {
+            while (count($cleanNodes) > 3 && preg_match('/^(mulai|start)$/i', trim($cleanNodes[0]))) {
+                array_shift($cleanNodes);
+            }
+            while (count($cleanNodes) > 3 && preg_match('/^(selesai|end|finish)$/i', trim($cleanNodes[count($cleanNodes) - 1]))) {
+                array_pop($cleanNodes);
+            }
+        }
+
+        $total = count($cleanNodes);
+        $decisionIdx = -1;
+        if (!$isFramework && $total >= 5) {
+            foreach ($cleanNodes as $idx => $nt) {
+                if ($idx <= 1 || $idx >= $total - 1) {
+                    continue;
+                }
+                // Larang loopback pada Cross-Validation (data leakage) & Uji Hipotesis Statistik (p-hacking) kecuali user eksplisit menaruh tanda tanya '?' pada flowchart IT
+                $isCrossValOrHypothesis = (bool) preg_match('/cross[\s\-]?validation|\bk-?fold\b|\b\d+-fold\b|uji\s+hipotesis|p-?value|odds\s+ratio|uji\s+regresi|uji\s+univariat|uji\s+bivariat/i', $nt);
+                if (!$useAnsiSymbols) {
+                    // Non-IT hanya memakai percabangan siklus pada PTK (ketuntasan KKM siklus) atau R&D Pendidikan (kelayakan validasi ahli)
+                    if (!$isCrossValOrHypothesis && preg_match('/(?:ketuntasan.*siklus|kkm.*\?|validasi\s+ahli.*layak|kelayakan\s+produk.*\?)/i', $nt)) {
+                        $decisionIdx = $idx;
+                        break;
+                    }
+                } else {
+                    $hasExplicitQuestion = str_contains($nt, '?');
+                    if ($hasExplicitQuestion || (!$isCrossValOrHypothesis && preg_match('/\b(pengujian.*valid|black-?box.*valid|memenuhi\s+(?:target|kriteria|standar)|kelayakan|layak)\b/i', $nt))) {
+                        $decisionIdx = $idx;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return [$cleanNodes, $decisionIdx];
+    }
+
+    /**
+     * Klasifikasi simbol flowchart standar ANSI / ISO 5807 (IT & Teknik) atau Kotak Bagan Akademik Bersih (Non-IT)
+     */
+    private function classifyFlowchartNode(string $nodeText, int $idx, int $total, bool $isFramework, int $decisionIdx, bool $useAnsiSymbols = true): string
     {
         if ($isFramework) {
             return 'framework';
+        }
+        if (!$useAnsiSymbols) {
+            if ($decisionIdx >= 0 && $idx === $decisionIdx) {
+                return 'decision';
+            }
+            return 'academic_box';
         }
         $lower = strtolower(trim($nodeText));
         if ($idx === 0 || $idx === $total - 1 || preg_match('/^(mulai|start|selesai|end|finish)$/i', $lower)) {
@@ -1947,10 +2819,12 @@ class GeneratorController extends Controller
         if ($decisionIdx >= 0 && $idx === $decisionIdx) {
             return 'decision';
         }
-        if (preg_match('/dataset|pengumpulan|input|output|korpus|kuesioner|angket|wawancara|observasi|scraping|crawling|dokumentasi|penyusunan\s+laporan|laporan\s+hasil/i', $lower)) {
+        // Penyusunan laporan / dokumentasi akhir adalah proses (persegi panjang), BUKAN simbol Input/Output (jajar genjang)!
+        if (!preg_match('/penyusunan\s+laporan|laporan\s+hasil|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i', $lower)
+            && preg_match('/dataset|pengumpulan\s+data|input|output|korpus|akuisi(?:si)?\s+data|scraping|crawling/i', $lower)) {
             return 'io';
         }
-        if (preg_match('/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|uji\s+coba|uji\s+validitas|uji\s+reliabilitas|uji\s+prasyarat|uji\s+asumsi|triangulasi|perancangan\s+sistem|tokeniz|stemming/i', $lower)) {
+        if (preg_match('/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|perancangan\s+sistem|tokeniz|stemming/i', $lower)) {
             return 'subprocess';
         }
         return 'process';
@@ -2000,22 +2874,12 @@ class GeneratorController extends Controller
     /**
      * Bangun Diagram Flowchart / Kerangka Berpikir SVG Vektor Murni Standar ANSI (100% Bebas GD, Tajam di PDF Dompdf)
      */
-    private function buildFlowchartSvg(array $nodes, bool $isFramework = false): string
+    private function buildFlowchartSvg(array $nodes, bool $isFramework = false, bool $useAnsiSymbols = true): string
     {
+        [$nodes, $decisionIdx] = $this->prepareAcademicDiagramNodes($nodes, $isFramework, $useAnsiSymbols);
         $total = count($nodes);
         if ($total === 0) {
             return '';
-        }
-
-        // Cari maksimal 1 node Decision utama untuk flowchart (bukan kerangka berpikir)
-        $decisionIdx = -1;
-        if (!$isFramework && $total >= 5) {
-            foreach ($nodes as $idx => $nt) {
-                if ($idx > 1 && $idx < $total - 1 && preg_match('/evaluasi|confusion|akurasi|validasi|memenuhi|uji\s+hipotesis|kelayakan|layak|\?/i', $nt)) {
-                    $decisionIdx = $idx;
-                    break;
-                }
-            }
         }
 
         $w = 560;
@@ -2029,13 +2893,13 @@ class GeneratorController extends Controller
 
         foreach ($nodes as $idx => $rawNode) {
             $text = str_replace(['→', '⇒', '←', '↔'], ['->', '->', '<-', '<->'], $this->formatAcademicMathText($rawNode));
-            $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx);
+            $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx, $useAnsiSymbols);
             $maxChars = match ($type) {
                 'terminator' => 24,
                 'decision' => 28,
                 'io' => 44,
                 'subprocess' => 44,
-                'framework' => 52,
+                'framework', 'academic_box' => 50,
                 default => 46,
             };
             $lines = $this->wrapDiagramLines($text, $maxChars, 4);
@@ -2047,9 +2911,9 @@ class GeneratorController extends Controller
             } elseif ($type === 'decision') {
                 $boxW = 228;
                 $boxH = max(56, $lineCount * 12 + 24);
-            } elseif ($type === 'framework') {
-                $boxW = 396;
-                $boxH = max(36, $lineCount * 13 + 14);
+            } elseif ($type === 'framework' || $type === 'academic_box') {
+                $boxW = $type === 'framework' ? 396 : 368;
+                $boxH = max(35, $lineCount * 13 + 14);
             } else {
                 $boxW = 320;
                 $boxH = max(31, $lineCount * 13 + 12);
@@ -2144,21 +3008,12 @@ class GeneratorController extends Controller
     /**
      * Bangun Flowchart Vektor Asli Word (OOXML VML Shapes) dengan Simbol ANSI Lengkap & Editable di Microsoft Word (Bebas GD)
      */
-    private function buildFlowchartWordVml(array $nodes, bool $isFramework = false): string
+    private function buildFlowchartWordVml(array $nodes, bool $isFramework = false, bool $useAnsiSymbols = true): string
     {
+        [$nodes, $decisionIdx] = $this->prepareAcademicDiagramNodes($nodes, $isFramework, $useAnsiSymbols);
         $total = count($nodes);
         if ($total === 0) {
             return '';
-        }
-
-        $decisionIdx = -1;
-        if (!$isFramework && $total >= 5) {
-            foreach ($nodes as $idx => $nt) {
-                if ($idx > 1 && $idx < $total - 1 && preg_match('/evaluasi|confusion|akurasi|validasi|memenuhi|uji\s+hipotesis|kelayakan|layak|\?/i', $nt)) {
-                    $decisionIdx = $idx;
-                    break;
-                }
-            }
         }
 
         $w = 350;
@@ -2169,13 +3024,13 @@ class GeneratorController extends Controller
 
         foreach ($nodes as $idx => $rawNode) {
             $text = str_replace(['→', '⇒', '←', '↔'], ['->', '->', '<-', '<->'], $this->formatAcademicMathText($rawNode));
-            $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx);
+            $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx, $useAnsiSymbols);
             $maxChars = match ($type) {
                 'terminator' => 20,
                 'decision' => 22,
                 'io' => 36,
                 'subprocess' => 36,
-                'framework' => 44,
+                'framework', 'academic_box' => 44,
                 default => 38,
             };
             $lines = $this->wrapDiagramLines($text, $maxChars, 5);
@@ -2188,8 +3043,8 @@ class GeneratorController extends Controller
             } elseif ($type === 'decision') {
                 $boxW = 196;
                 $boxH = max(68, $lineCount * 13 + 32);
-            } elseif ($type === 'framework') {
-                $boxW = 310;
+            } elseif ($type === 'framework' || $type === 'academic_box') {
+                $boxW = $type === 'framework' ? 310 : 288;
                 $boxH = max(36, $lineCount * 14 + 14);
             } else {
                 $boxW = 250;
@@ -2243,21 +3098,17 @@ class GeneratorController extends Controller
             $lines = $item['lines'];
             $idAttr = "fc_{$uid}_{$idx}";
 
+            $vmlStroke = '<v:stroke color="#000000" weight="1.3pt" opacity="1" joinstyle="miter" miterlimit="8"/>';
             if ($type === 'terminator') {
                 $upperLines = array_map('strtoupper', $lines);
-                $shapes[] = "<v:roundrect id=\"{$idAttr}\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" arcsize=\"0.5\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.3pt\">" . $makeTextBox($upperLines, true, 18) . "</v:roundrect>";
+                $shapes[] = "<v:roundrect id=\"{$idAttr}\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" arcsize=\"0.5\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.35pt\">{$vmlStroke}" . $makeTextBox($upperLines, true, 18) . "</v:roundrect>";
             } elseif ($type === 'io') {
-                // Jajar genjang (Parallelogram)
-                $shapes[] = "<v:shape id=\"{$idAttr}\" coordsize=\"330,100\" path=\"m 22,0 l 330,0 l 308,100 l 0,100 x e\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.1pt\">" . $makeTextBox($lines, false, 17, '24,6,306,94') . "</v:shape>";
+                // Jajar genjang (Parallelogram) dengan child <v:stroke> eksplisit agar garis miring tajam di Word Mac & Windows
+                $shapes[] = "<v:shape id=\"{$idAttr}\" coordsize=\"1000,1000\" path=\"m 66,0 l 1000,0 l 934,1000 l 0,1000 x e\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.3pt\">{$vmlStroke}" . $makeTextBox($lines, false, 18, '72,60,928,940') . "</v:shape>";
             } elseif ($type === 'subprocess') {
-                $shapes[] = "<v:rect id=\"{$idAttr}\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.1pt\">" . $makeTextBox($lines, false, 17) . "</v:rect>";
-                $lx1 = $x + 10;
-                $lx2 = $x + $bw - 10;
-                $by = $iy + $bh;
-                $shapes[] = "<v:line from=\"{$lx1},{$iy}\" to=\"{$lx1},{$by}\" strokecolor=\"#000000\" strokeweight=\"1.1pt\"/>";
-                $shapes[] = "<v:line from=\"{$lx2},{$iy}\" to=\"{$lx2},{$by}\" strokecolor=\"#000000\" strokeweight=\"1.1pt\"/>";
+                $shapes[] = "<v:rect id=\"{$idAttr}\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.3pt\">{$vmlStroke}" . $makeTextBox($lines, false, 18) . "</v:rect>";
             } elseif ($type === 'decision') {
-                $shapes[] = "<v:shape id=\"{$idAttr}\" coordsize=\"244,100\" path=\"m 122,0 l 244,50 l 122,100 l 0,50 x e\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.2pt\">" . $makeTextBox($lines, false, 16, '36,16,208,84') . "</v:shape>";
+                $shapes[] = "<v:shape id=\"{$idAttr}\" coordsize=\"1000,1000\" path=\"m 500,0 l 1000,500 l 500,1000 l 0,500 x e\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.3pt\">{$vmlStroke}" . $makeTextBox($lines, false, 17, '148,160,852,840') . "</v:shape>";
 
                 $targetIdx = max(1, $idx - 2);
                 $targetBox = $layouts[$targetIdx] ?? $layouts[max(0, $idx - 1)];
@@ -2266,18 +3117,18 @@ class GeneratorController extends Controller
                 $targetRightX = $targetBox['x'] + $targetBox['w'];
                 $targetCy = $targetBox['cy'];
 
-                $shapes[] = "<v:polyline points=\"{$rightX},{$cy} {$loopX},{$cy} {$loopX},{$targetCy} {$targetRightX},{$targetCy}\" filled=\"f\" strokecolor=\"#000000\" strokeweight=\"1pt\"><v:stroke endarrow=\"classic\"/></v:polyline>";
+                $shapes[] = "<v:polyline points=\"{$rightX},{$cy} {$loopX},{$cy} {$loopX},{$targetCy} {$targetRightX},{$targetCy}\" filled=\"f\" strokecolor=\"#000000\" strokeweight=\"1.2pt\"><v:stroke color=\"#000000\" weight=\"1.2pt\" endarrow=\"classic\" joinstyle=\"miter\"/></v:polyline>";
                 $lblX = $rightX + 3;
                 $lblY = $cy - 16;
                 $shapes[] = "<v:rect style=\"position:absolute;left:{$lblX};top:{$lblY};width:44;height:16\" filled=\"f\" stroked=\"f\">" . $makeTextBox(['Tidak'], true, 16) . "</v:rect>";
             } else {
-                $shapes[] = "<v:rect id=\"{$idAttr}\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.1pt\">" . $makeTextBox($lines, false, 17) . "</v:rect>";
+                $shapes[] = "<v:rect id=\"{$idAttr}\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.3pt\">{$vmlStroke}" . $makeTextBox($lines, false, 18) . "</v:rect>";
             }
 
             if ($idx < $total - 1) {
                 $fromY = $iy + $bh;
                 $nextY = $layouts[$idx + 1]['y'];
-                $shapes[] = "<v:line from=\"{$cx},{$fromY}\" to=\"{$cx},{$nextY}\" strokecolor=\"#000000\" strokeweight=\"1.1pt\"><v:stroke endarrow=\"classic\"/></v:line>";
+                $shapes[] = "<v:line from=\"{$cx},{$fromY}\" to=\"{$cx},{$nextY}\" strokecolor=\"#000000\" strokeweight=\"1.2pt\"><v:stroke color=\"#000000\" weight=\"1.2pt\" endarrow=\"classic\"/></v:line>";
                 if ($type === 'decision') {
                     $yaX = $cx + 4;
                     $yaY = $fromY + 1;
@@ -2291,80 +3142,206 @@ class GeneratorController extends Controller
     }
 
     /**
-     * Render Flowchart ANSI High-DPI (300 DPI PNG via GD FreeType) agar 100% utuh & tajam di Microsoft Word tanpa teks terpotong
+     * Ekstrak dan gabungkan baris lanjutan pada blok kode diagram/flowchart (mencegah 1 kotak panjang terpecah jadi 2 kotak putus seperti di Gambar 2.1)
      */
-    private function buildFlowchartWordPng(array $nodes, bool $isFramework = false): ?array
+    private function extractCleanFlowchartNodes(string $rawCode, array $codeLines = []): array
+    {
+        $sanitized = preg_replace('/\[\s*(?:SIMBOL\s+DATA|DATA\s*\/\s*INPUT|SUB-PROSES|PREDEFINED\s+PROCESS|PROSES\s+SISTEM|PROSES|KEPUTUSAN|DECISION|TERMINATOR)[^\]]*\]/iu', '', $rawCode) ?? $rawCode;
+        $sanitized = preg_replace('/\[\/\s*|\s*\/\]/u', '', $sanitized) ?? $sanitized;
+
+        $candidates = [];
+        // 1. Tangkap isi [...] lintas baris (/s) agar kotak yang terbungkus 2 baris tidak gagal terdeteksi
+        if (preg_match_all('/\[([\s\S]*?)\]/u', $sanitized, $nodeMatches) && count($nodeMatches[1]) >= 2) {
+            foreach ($nodeMatches[1] as $m) {
+                $candidates[] = (string) preg_replace('/\s+/u', ' ', trim((string) $m));
+            }
+        } else {
+            // 2. Bila terdapat panah eksplisit (↓, -->, ->, =>), pecah berdasarkan panah terlebih dahulu sehingga teks 2 baris di antara panah menyatu utuh
+            if (preg_match('/(?:↓|-->|->|=>|\n\s*[Vv]\s*\n)/u', $sanitized)) {
+                $chunks = preg_split('/(?:\n\s*(?:↓|-->|->|=>|[Vv])\s*\n|↓|-->|->|=>)/u', $sanitized) ?: [];
+                foreach ($chunks as $ck) {
+                    $cleanCk = trim((string) preg_replace('/\s+/u', ' ', str_replace(['[', ']'], ' ', $ck)));
+                    if ($cleanCk !== '' && !str_starts_with(strtolower($cleanCk), 'graph ')) {
+                        $candidates[] = $cleanCk;
+                    }
+                }
+            } else {
+                $linesSrc = !empty($codeLines) ? $codeLines : (preg_split('/\r?\n/', $sanitized) ?: []);
+                foreach ($linesSrc as $l) {
+                    $t = trim(str_replace(['[', ']'], '', (string) $l));
+                    if ($t !== '' && !str_starts_with(strtolower($t), 'graph ') && !preg_match('/^[↓V\-\->\s|+~#=]+$/u', $t) && !preg_match('/^\+[-+]+\+$/', $t)) {
+                        $candidates[] = $t;
+                    }
+                }
+            }
+        }
+
+        $cleaned = [];
+        foreach ($candidates as $node) {
+            $cn = trim(strip_tags((string) $node));
+            $cn = (string) preg_replace('/^[+\-=_|~#\s\/\—]+|[+\-=_|~#\s\/\—]+$/u', '', $cn);
+            if (str_starts_with($cn, '(') && str_ends_with($cn, ')') && substr_count($cn, '(') === 1 && substr_count($cn, ')') === 1) {
+                $cn = trim(substr($cn, 1, -1));
+            }
+            if (
+                $cn === ''
+                || preg_match('/^(?:SIMBOL\s+DATA|DATA\s*\/\s*INPUT|SUB-PROSES|PREDEFINED\s+PROCESS|PROSES\s+SISTEM|PROSES|KEPUTUSAN|DECISION|TERMINATOR)$/iu', $cn)
+                || preg_match('/^[↓V\-\->\s|+~#={}()\[\]]+$/u', $cn)
+                || preg_match('/^(?:gambar|bagan)\s+\d+\.\d+/iu', $cn)
+            ) {
+                continue;
+            }
+
+            // Gabungkan fragmen kalimat lanjutan yang terpotong baris (mis. diawali huruf kecil "yang besar..." atau baris sebelumnya berakhir koma/kata hubung gantung)
+            if (!empty($cleaned)) {
+                $prevIdx = count($cleaned) - 1;
+                $prev = $cleaned[$prevIdx];
+                $isPrevTerminator = (bool) preg_match('/^(?:mulai|start|selesai|end|finish)$/iu', $prev);
+                $isCurTerminator = (bool) preg_match('/^(?:mulai|start|selesai|end|finish)$/iu', $cn);
+                $startsWithContinuation = (bool) preg_match('/^(?:[a-zà-ÿ]|[\),.;:%])/u', $cn);
+                $prevEndsHanging = (bool) preg_match('/(?:,|\(|\b(?:dan|serta|atau|dengan|pada|untuk|dalam|terhadap|yang|ke|dari|melalui|secara|sebagai))$/iu', $prev)
+                    || (substr_count($prev, '(') > substr_count($prev, ')'));
+                if (!$isPrevTerminator && !$isCurTerminator && ($startsWithContinuation || $prevEndsHanging)) {
+                    $sep = str_starts_with($cn, ')') || str_starts_with($cn, ',') ? '' : ' ';
+                    $cleaned[$prevIdx] = trim($prev . $sep . $cn);
+                    continue;
+                }
+            }
+            $cleaned[] = $cn;
+        }
+
+        return $cleaned;
+    }
+
+    /**
+     * Tentukan apakah sebuah blok diagram adalah Bagan Kerangka Berpikir Bab II ($isFramework = true)
+     * atau Flowchart/Bagan Alur Prosedur Penelitian Bab III ($isFramework = false) secara akurat per-gambar
+     * (tidak terpengaruh kalimat Bab III yang sekadar menyebut kata "Bab II" di dalam paragraf!).
+     */
+    private function detectIsFrameworkDiagram(string $chapterText, string $rawCode, string $caption, array $nodes): bool
+    {
+        $capTrim = trim($caption);
+        if ($capTrim !== '' && preg_match('/\b[34]\.\d+\b|flowchart|diagram\s+alur|bagan\s+alur|prosedur\s+(?:penelitian|pengembangan|kerja|eksperimen)|tahapan\s+penelitian/iu', $capTrim)) {
+            return false;
+        }
+        if ($capTrim !== '' && preg_match('/\b2\.\d+\b|kerangka\s+(?:berpikir|pemikiran|konseptual|teori)/iu', $capTrim)) {
+            return true;
+        }
+        if (!empty($nodes)) {
+            $first = trim((string) $nodes[0]);
+            $last = trim((string) $nodes[count($nodes) - 1]);
+            if (preg_match('/^(?:mulai|start)$/iu', $first) || preg_match('/^(?:selesai|end|finish)$/iu', $last)) {
+                return false;
+            }
+        }
+        $hasBab3Heading = (bool) preg_match('/^\s*(?:#+\s*)?(?:BAB\s+III\b|METODOLOGI\s+PENELITIAN\b|METODE\s+PENELITIAN\b|3\.1\b)/imu', $chapterText);
+        if ($hasBab3Heading) {
+            return false;
+        }
+        $hasBab2Heading = (bool) preg_match('/^\s*(?:#+\s*)?(?:BAB\s+II\b|TINJAUAN\s+PUSTAKA\b|KAJIAN\s+PUSTAKA\b|2\.1\b)/imu', $chapterText);
+        if ($hasBab2Heading) {
+            return true;
+        }
+        return (bool) preg_match('/kerangka\s+(?:berpikir|pemikiran|konseptual)|permasalahan\s+empiris|landasan\s+teor[ei]tis/iu', $rawCode);
+    }
+
+    /**
+     * Render Flowchart ANSI High-DPI (Supersampled 4x -> 2x PNG via GD FreeType + Euclidean Thick Vector Quads)
+     * agar garis miring jajar genjang (I/O) & belah ketupat (Decision) 100% setajam & setebal versi PDF SVG di Microsoft Word!
+     */
+    private function buildFlowchartWordPng(array $nodes, bool $isFramework = false, bool $useAnsiSymbols = true): ?array
     {
         if (empty($nodes) || !extension_loaded('gd') || !function_exists('imagecreatetruecolor') || !function_exists('imagettftext')) {
             return null;
         }
 
-        $fontRegular = base_path('vendor/dompdf/dompdf/lib/fonts/DejaVuSerif.ttf');
-        $fontBold = base_path('vendor/dompdf/dompdf/lib/fonts/DejaVuSerif-Bold.ttf');
-        if (!file_exists($fontRegular)) {
+        // Prioritaskan Times New Roman / Liberation Serif / Tinos agar identik 1:1 dengan PDF & teks skripsi Word; fallback DejaVuSerif
+        $regCandidates = [
+            '/System/Library/Fonts/Supplemental/Times New Roman.ttf',
+            '/Library/Fonts/Times New Roman.ttf',
+            '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf',
+            '/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf',
+            '/usr/share/fonts/truetype/croscore/Tinos-Regular.ttf',
+            base_path('vendor/dompdf/dompdf/lib/fonts/DejaVuSerif.ttf'),
+        ];
+        $boldCandidates = [
+            '/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf',
+            '/Library/Fonts/Times New Roman Bold.ttf',
+            '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf',
+            '/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf',
+            '/usr/share/fonts/truetype/croscore/Tinos-Bold.ttf',
+            base_path('vendor/dompdf/dompdf/lib/fonts/DejaVuSerif-Bold.ttf'),
+        ];
+
+        $fontRegular = '';
+        foreach ($regCandidates as $fc) {
+            if (file_exists($fc)) {
+                $fontRegular = $fc;
+                break;
+            }
+        }
+        if ($fontRegular === '') {
             return null;
         }
-        if (!file_exists($fontBold)) {
-            $fontBold = $fontRegular;
-        }
-
-        $total = count($nodes);
-        $decisionIdx = -1;
-        if (!$isFramework && $total >= 5) {
-            foreach ($nodes as $idx => $nt) {
-                if ($idx > 1 && $idx < $total - 1 && preg_match('/evaluasi|confusion|akurasi|validasi|memenuhi|uji\s+hipotesis|kelayakan|layak|\?/i', $nt)) {
-                    $decisionIdx = $idx;
-                    break;
-                }
+        $fontBold = $fontRegular;
+        foreach ($boldCandidates as $fbc) {
+            if (file_exists($fbc)) {
+                $fontBold = $fbc;
+                break;
             }
         }
 
-        // Skala 3x untuk hasil 300 DPI ultra-tajam di Microsoft Word
-        $S = 3;
-        $w = 560 * $S; // 1680 px -> ~340pt
-        $cx = (($decisionIdx >= 0) ? 255 : 280) * $S;
-        $gap = ($total >= 8 ? 22 : 26) * $S;
-        $y = 14 * $S;
+        [$nodes, $decisionIdx] = $this->prepareAcademicDiagramNodes($nodes, $isFramework, $useAnsiSymbols);
+        $total = count($nodes);
+        if ($total === 0) {
+            return null;
+        }
+
+        // Supersampling 4x (TANPA imageantialias yang di PHP GD merusak ketebalan garis miring jadi 1px!) lalu downsample 4x -> 2x
+        $S = 4;
+        $baseW = 560;
+        $w = $baseW * $S;
+        $cx = (($decisionIdx >= 0) ? 265 : 280) * $S;
+        $gap = ($total >= 8 ? 16 : 19) * $S;
+        $y = 10 * $S;
         $layouts = [];
 
-        $measureLineH = function (float $ptSize) use ($fontRegular): int {
-            $bb = imagettfbbox($ptSize, 0, $fontRegular, 'Agjypq');
-            return $bb ? (int) abs($bb[7] - $bb[1]) : (int) round($ptSize * 1.35);
-        };
+        $isDejaVu = str_contains(strtolower(basename($fontRegular)), 'dejavu');
+        $fontScaleAdj = $isDejaVu ? 0.86 : 1.0;
 
         foreach ($nodes as $idx => $rawNode) {
             $text = str_replace(['→', '⇒', '←', '↔'], ['->', '->', '<-', '<->'], $this->formatAcademicMathText($rawNode));
-            $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx);
+            $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx, $useAnsiSymbols);
             $maxChars = match ($type) {
-                'terminator' => 22,
-                'decision' => 24,
-                'io' => 38,
-                'subprocess' => 38,
-                'framework' => 48,
-                default => 42,
+                'terminator' => 24,
+                'decision' => 28,
+                'io' => 44,
+                'subprocess' => 44,
+                'framework', 'academic_box' => 50,
+                default => 46,
             };
-            $lines = $this->wrapDiagramLines($text, $maxChars, 5);
+            $lines = $this->wrapDiagramLines($text, $maxChars, 4);
             if ($type === 'terminator') {
                 $lines = array_map('mb_strtoupper', $lines);
             }
             $lineCount = max(1, count($lines));
-            $fontPt = ($type === 'decision' ? 8.8 : 9.6) * $S;
-            $glyphH = $measureLineH($fontPt);
-            $lineStep = (int) round($glyphH * 1.42);
-            $textBlockH = $lineCount * $lineStep;
+            // Di GD2, ukuran imagettftext dalam satuan points pada 96 DPI (~1.333 px/pt), dikompensasi 0.75 agar proporsi 1:1 dengan SVG px
+            $svgPxSize = ($type === 'decision' ? 8.8 : 9.8) * $S;
+            $fontPt = $svgPxSize * 0.75 * $fontScaleAdj;
+            $lineStep = (int) round((($type === 'decision') ? 11.5 : 13.0) * $S);
 
             if ($type === 'terminator') {
-                $boxW = 190 * $S;
-                $boxH = max(38 * $S, $textBlockH + 22 * $S);
+                $boxW = 160 * $S;
+                $boxH = (max(28, $lineCount * 12 + 10)) * $S;
             } elseif ($type === 'decision') {
-                $boxW = 264 * $S;
-                $boxH = max(78 * $S, $textBlockH + 46 * $S);
-            } elseif ($type === 'framework') {
-                $boxW = 416 * $S;
-                $boxH = max(44 * $S, $textBlockH + 24 * $S);
+                $boxW = 228 * $S;
+                $boxH = (max(56, $lineCount * 12 + 24)) * $S;
+            } elseif ($type === 'framework' || $type === 'academic_box') {
+                $boxW = ($type === 'framework' ? 396 : 368) * $S;
+                $boxH = (max(35, $lineCount * 13 + 14)) * $S;
             } else {
-                $boxW = 340 * $S;
-                $boxH = max(42 * $S, $textBlockH + 24 * $S);
+                $boxW = 320 * $S;
+                $boxH = (max(31, $lineCount * 13 + 12)) * $S;
             }
 
             $layouts[] = [
@@ -2378,29 +3355,67 @@ class GeneratorController extends Controller
                 'h' => $boxH,
                 'cy' => (int) round($y + $boxH / 2),
             ];
-            $y += $boxH + ($type === 'decision' ? $gap + 8 * $S : $gap);
+            $y += $boxH + ($type === 'decision' ? $gap + 5 * $S : $gap);
         }
 
-        $totalH = $y - $gap + 16 * $S;
+        $totalH = $y - $gap + 12 * $S;
         $im = @imagecreatetruecolor($w, $totalH);
         if (!$im) {
             return null;
         }
         imagealphablending($im, true);
-        if (function_exists('imageantialias')) {
-            @imageantialias($im, true);
-        }
 
         $white = imagecolorallocate($im, 255, 255, 255);
-        $black = imagecolorallocate($im, 15, 23, 42);
+        $black = imagecolorallocate($im, 0, 0, 0);
         imagefilledrectangle($im, 0, 0, $w, $totalH, $white);
 
-        $drawArrowDown = function (int $x, int $fromY, int $toY) use ($im, $black, $S) {
-            imagesetthickness($im, (int) round(1.5 * $S));
-            imageline($im, $x, $fromY, $x, $toY - 7 * $S, $black);
+        // Gambar segmen garis berketebalan Euclidean seragam di SEMUA sudut (0°, 25° jajar genjang, 65° belah ketupat, 90°)
+        $drawThickSegment = function (float $x1, float $y1, float $x2, float $y2, float $thickness) use ($im, $black): void {
+            $dx = $x2 - $x1;
+            $dy = $y2 - $y1;
+            $len = hypot($dx, $dy);
+            $r = max(1, (int) round($thickness));
+            if ($len < 0.5) {
+                imagefilledellipse($im, (int) round($x1), (int) round($y1), $r, $r, $black);
+                return;
+            }
+            $hw = $thickness / 2.0;
+            $nx = (-$dy / $len) * $hw;
+            $ny = ($dx / $len) * $hw;
             imagefilledpolygon($im, [
-                $x - 5 * $S, $toY - 8 * $S,
-                $x + 5 * $S, $toY - 8 * $S,
+                (int) round($x1 + $nx), (int) round($y1 + $ny),
+                (int) round($x2 + $nx), (int) round($y2 + $ny),
+                (int) round($x2 - $nx), (int) round($y2 - $ny),
+                (int) round($x1 - $nx), (int) round($y1 - $ny),
+            ], $black);
+            imagefilledellipse($im, (int) round($x1), (int) round($y1), $r, $r, $black);
+            imagefilledellipse($im, (int) round($x2), (int) round($y2), $r, $r, $black);
+        };
+
+        $drawClosedPoly = function (array $xyPairs, float $thickness) use ($im, $white, $drawThickSegment): void {
+            $flat = [];
+            foreach ($xyPairs as $pt) {
+                $flat[] = (int) round($pt[0]);
+                $flat[] = (int) round($pt[1]);
+            }
+            imagefilledpolygon($im, $flat, $white);
+            $cnt = count($xyPairs);
+            for ($i = 0; $i < $cnt; $i++) {
+                $p1 = $xyPairs[$i];
+                $p2 = $xyPairs[($i + 1) % $cnt];
+                $drawThickSegment($p1[0], $p1[1], $p2[0], $p2[1], $thickness);
+            }
+        };
+
+        $strokeBox = 1.45 * $S;
+        $strokeTerm = 1.55 * $S;
+        $strokeArrow = 1.25 * $S;
+
+        $drawArrowDown = function (int $x, int $fromY, int $toY) use ($im, $black, $S, $drawThickSegment, $strokeArrow): void {
+            $drawThickSegment($x, $fromY, $x, $toY - 5 * $S, $strokeArrow);
+            imagefilledpolygon($im, [
+                $x - 4 * $S, $toY - 6 * $S,
+                $x + 4 * $S, $toY - 6 * $S,
                 $x, $toY,
             ], $black);
         };
@@ -2417,69 +3432,67 @@ class GeneratorController extends Controller
             $lineStep = $item['lineStep'];
             $useFont = ($type === 'terminator') ? $fontBold : $fontRegular;
 
-            imagesetthickness($im, (int) round(1.6 * $S));
-
             if ($type === 'terminator') {
-                $r = (int) floor($bh / 2);
-                imagefilledrectangle($im, $x + $r, $iy, $x + $bw - $r, $iy + $bh, $white);
-                imagefilledarc($im, $x + $r, $cy, $bh, $bh, 90, 270, $white, IMG_ARC_PIE);
-                imagefilledarc($im, $x + $bw - $r, $cy, $bh, $bh, 270, 90, $white, IMG_ARC_PIE);
-                imageline($im, $x + $r, $iy, $x + $bw - $r, $iy, $black);
-                imageline($im, $x + $r, $iy + $bh, $x + $bw - $r, $iy + $bh, $black);
-                imagearc($im, $x + $r, $cy, $bh, $bh, 90, 270, $black);
-                imagearc($im, $x + $bw - $r, $cy, $bh, $bh, 270, 90, $black);
-            } elseif ($type === 'io') {
-                $skew = 20 * $S;
-                $pts = [
-                    $x + $skew, $iy,
-                    $x + $bw, $iy,
-                    $x + $bw - $skew, $iy + $bh,
-                    $x, $iy + $bh,
-                ];
-                imagefilledpolygon($im, $pts, $white);
-                imagepolygon($im, $pts, $black);
-            } elseif ($type === 'decision') {
-                $pts = [
-                    $cx, $iy,
-                    $x + $bw, $cy,
-                    $cx, $iy + $bh,
-                    $x, $cy,
-                ];
-                imagefilledpolygon($im, $pts, $white);
-                imagepolygon($im, $pts, $black);
+                // Kapsul/Stadium murni: kapsul hitam luar + kapsul putih dalam dengan inset seragam (bebas celah imagearc)
+                $r = (int) round($bh / 2);
+                $t = (int) round($strokeTerm);
+                imagefilledellipse($im, $x + $r, $cy, $bh, $bh, $black);
+                imagefilledellipse($im, $x + $bw - $r, $cy, $bh, $bh, $black);
+                imagefilledrectangle($im, $x + $r, $iy, $x + $bw - $r, $iy + $bh, $black);
 
-                // Loopback "Tidak" bersih ke tahapan sebelumnya di sebelah kanan
+                $inD = max(4, $bh - 2 * $t);
+                imagefilledellipse($im, $x + $r, $cy, $inD, $inD, $white);
+                imagefilledellipse($im, $x + $bw - $r, $cy, $inD, $inD, $white);
+                imagefilledrectangle($im, $x + $r, $iy + $t, $x + $bw - $r, $iy + $bh - $t, $white);
+            } elseif ($type === 'io') {
+                $skew = 18 * $S;
+                $drawClosedPoly([
+                    [$x + $skew, $iy],
+                    [$x + $bw, $iy],
+                    [$x + $bw - $skew, $iy + $bh],
+                    [$x, $iy + $bh],
+                ], $strokeBox);
+            } elseif ($type === 'decision') {
+                $drawClosedPoly([
+                    [$cx, $iy],
+                    [$x + $bw, $cy],
+                    [$cx, $iy + $bh],
+                    [$x, $cy],
+                ], $strokeBox);
+
                 $targetIdx = max(1, $idx - 2);
                 $targetBox = $layouts[$targetIdx] ?? $layouts[max(0, $idx - 1)];
                 $rightX = $x + $bw;
-                $loopX = min($w - 18 * $S, $rightX + 56 * $S);
+                $loopX = min($w - 22 * $S, $rightX + 66 * $S);
                 $targetRightX = $targetBox['x'] + $targetBox['w'];
                 $targetCy = $targetBox['cy'];
 
-                imagesetthickness($im, (int) round(1.4 * $S));
-                imageline($im, $rightX, $cy, $loopX, $cy, $black);
-                imageline($im, $loopX, $cy, $loopX, $targetCy, $black);
-                imageline($im, $loopX, $targetCy, $targetRightX + 7 * $S, $targetCy, $black);
+                $drawThickSegment($rightX, $cy, $loopX, $cy, $strokeArrow);
+                $drawThickSegment($loopX, $cy, $loopX, $targetCy, $strokeArrow);
+                $drawThickSegment($loopX, $targetCy, $targetRightX + 6 * $S, $targetCy, $strokeArrow);
                 imagefilledpolygon($im, [
-                    $targetRightX + 8 * $S, $targetCy - 5 * $S,
-                    $targetRightX + 8 * $S, $targetCy + 5 * $S,
+                    $targetRightX + 7 * $S, $targetCy - 4 * $S,
+                    $targetRightX + 7 * $S, $targetCy + 4 * $S,
                     $targetRightX, $targetCy,
                 ], $black);
 
-                imagettftext($im, 8.5 * $S, 0, $rightX + 8 * $S, $cy - 7 * $S, $black, $fontBold, 'Tidak');
+                $lblPt = 9.0 * $S * 0.75 * $fontScaleAdj;
+                imagettftext($im, $lblPt, 0, $rightX + 8 * $S, $cy - 5 * $S, $black, $fontBold, 'Tidak');
             } else {
-                imagefilledrectangle($im, $x, $iy, $x + $bw, $iy + $bh, $white);
-                imagerectangle($im, $x, $iy, $x + $bw, $iy + $bh, $black);
+                $drawClosedPoly([
+                    [$x, $iy],
+                    [$x + $bw, $iy],
+                    [$x + $bw, $iy + $bh],
+                    [$x, $iy + $bh],
+                ], $strokeBox);
             }
 
-            // Center-render tiap baris teks menggunakan bounding box TTF yang tepat
-            $totalLinesH = count($lines) * $lineStep;
-            $firstBaseY = (int) round($cy - ($totalLinesH / 2) + ($lineStep * 0.72));
+            $startTextY = $cy - ((count($lines) - 1) * $lineStep / 2.0) + (3.3 * $S);
             foreach ($lines as $li => $ln) {
                 $bbox = imagettfbbox($fontPt, 0, $useFont, $ln);
                 $tw = $bbox ? abs($bbox[2] - $bbox[0]) : 0;
-                $tx = (int) round($cx - ($tw / 2) - ($bbox ? $bbox[0] : 0));
-                $ty = $firstBaseY + $li * $lineStep;
+                $tx = (int) round($cx - ($tw / 2.0) - ($bbox ? $bbox[0] : 0));
+                $ty = (int) round($startTextY + $li * $lineStep);
                 imagettftext($im, $fontPt, 0, $tx, $ty, $black, $useFont, $ln);
             }
 
@@ -2488,20 +3501,33 @@ class GeneratorController extends Controller
                 $nextY = $layouts[$idx + 1]['y'];
                 $drawArrowDown($cx, $fromY, $nextY);
                 if ($type === 'decision') {
-                    imagettftext($im, 8.5 * $S, 0, $cx + 9 * $S, (int) round(($fromY + $nextY) / 2 + 3 * $S), $black, $fontBold, 'Ya');
+                    $yaPt = 9.0 * $S * 0.75 * $fontScaleAdj;
+                    imagettftext($im, $yaPt, 0, $cx + 8 * $S, (int) round(($fromY + $nextY) / 2 + 3 * $S), $black, $fontBold, 'Ya');
                 }
             }
         }
 
+        // Downsample 4x -> 2.5x (~1400 px wide, >300 DPI) untuk anti-aliasing halus dengan garis hitam pekat merata
+        $outW = (int) round($baseW * 2.5);
+        $outH = max(1, (int) round(($totalH / $S) * 2.5));
+        $dst = @imagecreatetruecolor($outW, $outH);
         $tmpPath = tempnam(sys_get_temp_dir(), 'fc_word_') . '.png';
-        imagepng($im, $tmpPath);
+        if ($dst) {
+            $dstWhite = imagecolorallocate($dst, 255, 255, 255);
+            imagefilledrectangle($dst, 0, 0, $outW, $outH, $dstWhite);
+            imagecopyresampled($dst, $im, 0, 0, 0, 0, $outW, $outH, $w, $totalH);
+            imagepng($dst, $tmpPath, 6);
+            imagedestroy($dst);
+        } else {
+            imagepng($im, $tmpPath, 6);
+        }
         imagedestroy($im);
 
-        $displayW = $isFramework ? 345 : 335;
-        $displayH = round($totalH * ($displayW / $w), 1);
-        if ($displayH > 450) {
-            $scaleDown = 450 / $displayH;
-            $displayH = 450;
+        $displayW = $isFramework ? 345.0 : 325.0;
+        $displayH = round(($totalH / $S) * ($displayW / $baseW), 1);
+        if ($displayH > 385.0) {
+            $scaleDown = 385.0 / $displayH;
+            $displayH = 385.0;
             $displayW = round($displayW * $scaleDown, 1);
         }
 
@@ -2977,9 +4003,21 @@ class GeneratorController extends Controller
         $theme = trim((string) $request->input('theme', 'royal_academic'));
         $coverMeta = is_array($request->input('cover_meta')) ? $request->input('cover_meta') : [];
 
-        // Jika logo dikirim tanpa prefix data:image, pulihkan menjadi JPEG data URI
-        if (!empty($coverMeta['logo_base64']) && !str_starts_with($coverMeta['logo_base64'], 'data:image/') && !str_starts_with($coverMeta['logo_base64'], 'http')) {
-            $coverMeta['logo_base64'] = 'data:image/jpeg;base64,' . $coverMeta['logo_base64'];
+        if ($projectId !== null) {
+            $ownedPid = Project::where('id', $projectId)->where('user_id', Auth::id())->value('id');
+            $projectId = $ownedPid ? (int) $ownedPid : null;
+        }
+
+        // Validasi & pulihkan logo menjadi data URI gambar yang aman (cegah injeksi atribut)
+        if (!empty($coverMeta['logo_base64'])) {
+            $rawLogo = trim((string) $coverMeta['logo_base64']);
+            if (!str_starts_with($rawLogo, 'data:image/') && !str_starts_with($rawLogo, 'https://') && !str_starts_with($rawLogo, 'http://')) {
+                $rawLogo = 'data:image/jpeg;base64,' . $rawLogo;
+            }
+            if (!preg_match('#^(?:data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+|https?://[^\s"\'<>]+)$#i', $rawLogo)) {
+                $rawLogo = '';
+            }
+            $coverMeta['logo_base64'] = $rawLogo;
         }
 
         $saved = $this->persistSavedPptRecord(Auth::id(), $projectId, $title, $slides, $coverMeta, $theme, $deckId);
@@ -3021,16 +4059,22 @@ class GeneratorController extends Controller
             $skipped = 0;
             $hasProviderCol = Schema::hasColumn('api_keys', 'provider');
 
+            $existingUserKeys = DB::table('api_keys')
+                ->where('user_id', Auth::id())
+                ->pluck('key')
+                ->map(fn($k) => \App\Services\GroqService::decryptStoredKey((string) $k))
+                ->all();
+
             foreach ($candidates as $cleanKey) {
                 $cleanKey = trim($cleanKey);
-                if (DB::table('api_keys')->where('user_id', Auth::id())->where('key', $cleanKey)->exists()) {
+                if (in_array($cleanKey, $existingUserKeys, true)) {
                     $skipped++;
                     continue;
                 }
 
                 $data = [
                     'user_id' => Auth::id(),
-                    'key' => $cleanKey,
+                    'key' => \Illuminate\Support\Facades\Crypt::encryptString($cleanKey),
                     'is_active' => true,
                     'usage_count' => 0,
                     'created_at' => now(),
@@ -3064,7 +4108,8 @@ class GeneratorController extends Controller
                 : "{$inserted} API Key berhasil disimpan" . ($skipped > 0 ? " ({$skipped} duplikat dilewati)." : '.');
             return redirect()->back()->with('success', $msg);
         } catch (Exception $e) {
-            return redirect()->back()->with('error', 'Gagal menyimpan API Key: ' . $e->getMessage());
+            Log::warning('addApiKey error: ' . $e->getMessage());
+            return redirect()->back()->with('error', 'Gagal menyimpan API Key. Silakan periksa format kunci dan coba kembali.');
         }
     }
 
@@ -3096,7 +4141,7 @@ class GeneratorController extends Controller
             return response()->json(['status' => 'error', 'message' => 'API Key tidak ditemukan.'], 404);
         }
 
-        $rawKey = trim($keyRow->key);
+        $rawKey = \App\Services\GroqService::decryptStoredKey((string) $keyRow->key);
         $provider = $keyRow->provider ?? '';
         if (empty($provider)) {
             $provider = (str_starts_with($rawKey, 'AIza') || str_starts_with($rawKey, 'AQ.')) ? 'gemini' : 'deepseek';
@@ -3105,7 +4150,8 @@ class GeneratorController extends Controller
         try {
             if ($provider === 'gemini') {
                 $isOAuthBearer = str_starts_with($rawKey, 'ya29.');
-                $client = new \GuzzleHttp\Client(['timeout' => 14, 'verify' => false]);
+                $caBundle = base_path('cacert.pem');
+                $client = new \GuzzleHttp\Client(['timeout' => 14, 'verify' => is_file($caBundle) ? $caBundle : true]);
                 $testModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-pro'];
                 $lastEx = null;
 
@@ -3152,26 +4198,34 @@ class GeneratorController extends Controller
             } else {
                 if (str_starts_with($rawKey, 'sk-or-')) {
                     $endpoint = 'https://openrouter.ai/api/v1/chat/completions';
-                    $model = 'deepseek/deepseek-chat:free';
+                    $testModels = ['deepseek/deepseek-v4-pro', 'deepseek/deepseek-chat', 'deepseek/deepseek-chat:free'];
                 } elseif (str_starts_with($rawKey, 'gsk_')) {
                     $endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-                    $model = 'llama-3.1-8b-instant';
+                    $testModels = ['llama-3.1-8b-instant'];
                 } else {
                     $endpoint = 'https://api.deepseek.com/chat/completions';
-                    $model = 'deepseek-chat';
+                    $testModels = ['deepseek-v4-pro', 'deepseek-flash', 'deepseek-chat'];
                 }
 
-                $res = \Illuminate\Support\Facades\Http::withHeaders([
-                    'Authorization' => 'Bearer ' . $rawKey,
-                    'Content-Type' => 'application/json',
-                ])->timeout(12)->post($endpoint, [
-                            'model' => $model,
-                            'messages' => [['role' => 'user', 'content' => 'Ping']],
-                            'max_tokens' => 5
-                        ]);
+                $res = null;
+                $activeTestedModel = $testModels[0];
+                foreach ($testModels as $candidateModel) {
+                    $activeTestedModel = $candidateModel;
+                    $res = \Illuminate\Support\Facades\Http::withHeaders([
+                        'Authorization' => 'Bearer ' . $rawKey,
+                        'Content-Type' => 'application/json',
+                    ])->timeout(14)->post($endpoint, [
+                        'model' => $candidateModel,
+                        'messages' => [['role' => 'user', 'content' => 'Ping']],
+                        'max_tokens' => 5,
+                    ]);
+                    if ($res->successful() || $res->status() === 401 || $res->status() === 402) {
+                        break;
+                    }
+                }
 
-                if ($res->successful()) {
-                    return response()->json(['status' => 'success', 'message' => 'API Key ' . strtoupper($provider) . ' Valid & Aktif!']);
+                if ($res && $res->successful()) {
+                    return response()->json(['status' => 'success', 'message' => 'API Key ' . strtoupper($provider) . " Valid & Aktif! ({$activeTestedModel})"]);
                 } else {
                     $status = $res->status();
                     $body = $res->json()['error']['message'] ?? $res->body();
@@ -3238,17 +4292,27 @@ class GeneratorController extends Controller
             $guidelineText = $this->extractSmartGuidelineSummary($guidelineText, 9500);
         }
 
-        // Ekstrak file referensi khusus (artikel/buku wajib) jika diunggah
-        $refFilesText = '';
+        // Ekstrak file referensi khusus (artikel/buku wajib) jika diunggah — gabungkan ekstraksi PDF.js browser & ekstraksi server
+        $clientRefText = trim((string) $request->input('referensi_extracted_text', ''));
+        $refFilesText = $clientRefText;
         if ($request->hasFile('referensi_files')) {
             $files = is_array($request->file('referensi_files')) ? $request->file('referensi_files') : [$request->file('referensi_files')];
             $extractedRefs = [];
             foreach (array_slice($files, 0, 5) as $rf) {
                 if ($rf && $rf->isValid()) {
-                    $extractedRefs[] = "[" . $rf->getClientOriginalName() . "]: " . Str::limit($this->extractTextFromUploadedFile($rf), 1500, '');
+                    $rfName = $rf->getClientOriginalName();
+                    if ($clientRefText !== '' && str_contains($clientRefText, "[{$rfName}]:")) {
+                        continue;
+                    }
+                    $srvTxt = trim($this->extractTextFromUploadedFile($rf));
+                    if ($srvTxt !== '') {
+                        $extractedRefs[] = "[{$rfName}]: " . Str::limit($srvTxt, 1500, '');
+                    }
                 }
             }
-            $refFilesText = implode("\n", $extractedRefs);
+            if (!empty($extractedRefs)) {
+                $refFilesText = trim($refFilesText . "\n" . implode("\n", $extractedRefs));
+            }
         }
 
         // Encode & kompres logo kampus agar aman disimpan & terbaca di Word/PDF
@@ -3287,17 +4351,38 @@ class GeneratorController extends Controller
                 'sumber' => $request->input('sumber_referensi', ['Umum', 'Terindeks Sinta']),
             ],
             'format_nomor' => $request->input('format_nomor', '1.1'),
+            'posisi_nomor_halaman' => $request->input('posisi_nomor_halaman', 'bawah_tengah'),
+            'format_nomor_halaman' => $request->input('format_nomor_halaman', 'romawi_kecil_arab'),
+            'doc_format' => [
+                'font' => 'times',
+                'font_family' => 'times',
+                'line_spacing' => in_array((string) $request->input('line_spacing', '1.5'), ['1.0', '1.15', '1.5', '2.0'], true)
+                    ? (string) $request->input('line_spacing', '1.5')
+                    : '1.5',
+                'page_num_position' => (string) $request->input('posisi_nomor_halaman', 'bawah_tengah'),
+                'page_num_format' => (string) $request->input('format_nomor_halaman', 'romawi_kecil_arab'),
+                'top' => '4',
+                'left' => '4',
+                'bottom' => '3',
+                'right' => '3',
+            ],
         ];
 
         // Jika proyek dengan judul sama sudah ada (normalisasi spasi & tanda titik akhir agar konsisten di semua device), perbarui metadata/tahap agar sinkron
         $normTargetTitle = (string) preg_replace('/\s+/', ' ', mb_strtolower(rtrim(trim($cleanJudul), '. ')));
-        $existing = Project::where('user_id', Auth::id())
+        $existingCandidateId = Project::where('user_id', Auth::id())
+            ->select(['id', 'judul'])
             ->orderBy('id', 'desc')
             ->get()
             ->first(function ($candidate) use ($normTargetTitle) {
                 $candNorm = (string) preg_replace('/\s+/', ' ', mb_strtolower(rtrim(trim((string) $candidate->judul), '. ')));
                 return $candNorm === $normTargetTitle;
-            });
+            })?->id;
+        $existing = $existingCandidateId ? Project::where('user_id', Auth::id())->find($existingCandidateId) : null;
+
+        $resolvedMetodeInput = $request->boolean('force_selected_method')
+            ? (string) $request->metode_penelitian
+            : self::normalizeAccidentalMethodMismatch((string) $request->prodi, (string) $cleanJudul, (string) $request->metode_penelitian);
 
         if ($existing) {
             $oldMeta = $this->getProjectMeta($existing);
@@ -3307,7 +4392,7 @@ class GeneratorController extends Controller
                 $mergedMeta['logo_base64'] = $logoBase64;
             }
             $existing->prodi = trim($request->prodi);
-            $existing->metode_penelitian = $request->metode_penelitian;
+            $existing->metode_penelitian = $resolvedMetodeInput;
             $existing->citation_validation = json_encode($mergedMeta, JSON_UNESCAPED_UNICODE);
             $existing->save();
             return redirect()->route('app.index', ['id' => $existing->id]);
@@ -3316,7 +4401,7 @@ class GeneratorController extends Controller
         $authUser = Auth::user();
         if ($authUser) {
             try {
-                $project = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $cleanJudul, $meta, $authUser) {
+                $project = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $cleanJudul, $meta, $authUser, $resolvedMetodeInput) {
                     $projGate = $this->billing()->canStartProject($authUser->fresh());
                     if (empty($projGate['allowed'])) {
                         throw new \RuntimeException($projGate['message'] ?? 'Kuota proyek akun Anda sudah habis.');
@@ -3325,7 +4410,7 @@ class GeneratorController extends Controller
                     $proj = Project::create([
                         'judul' => $cleanJudul,
                         'prodi' => trim($request->prodi),
-                        'metode_penelitian' => $request->metode_penelitian,
+                        'metode_penelitian' => $resolvedMetodeInput,
                         'variabel_penelitian' => $request->variabel_penelitian ?: ($request->input('data_awal') ? Str::limit($request->input('data_awal'), 180) : 'Sesuai Judul'),
                         'sumber_data' => $request->input('jenis_penelitian', 'Skripsi (S1)'),
                         'user_id' => Auth::id(),
@@ -3355,7 +4440,7 @@ class GeneratorController extends Controller
             $project = Project::create([
                 'judul' => $cleanJudul,
                 'prodi' => trim($request->prodi),
-                'metode_penelitian' => $request->metode_penelitian,
+                'metode_penelitian' => $resolvedMetodeInput,
                 'variabel_penelitian' => $request->variabel_penelitian ?: ($request->input('data_awal') ? Str::limit($request->input('data_awal'), 180) : 'Sesuai Judul'),
                 'sumber_data' => $request->input('jenis_penelitian', 'Skripsi (S1)'),
                 'user_id' => Auth::id(),
@@ -3389,7 +4474,13 @@ class GeneratorController extends Controller
     {
         $project = Project::where('user_id', Auth::id())->findOrFail($id);
         app(\App\Services\TargetedStructureRepairService::class)->repairIfTargetProject($project, Auth::user());
-        $history = Project::where('user_id', Auth::id())->orderBy('updated_at', 'desc')->get();
+        $history = Project::where('user_id', Auth::id())
+            ->select([
+                'id', 'user_id', 'judul', 'prodi', 'metode_penelitian', 'sumber_data', 'status',
+                'is_full_unlocked', 'citation_validation', 'created_at', 'updated_at',
+            ])
+            ->orderBy('updated_at', 'desc')
+            ->get();
         $meta = $this->getProjectMeta($project);
         $defaultIdentity = $this->getDefaultUserIdentity(Auth::id());
 
@@ -3397,11 +4488,6 @@ class GeneratorController extends Controller
             if (empty($meta[$field]) && !empty($defaultIdentity[$field])) {
                 $meta[$field] = $defaultIdentity[$field];
             }
-        }
-
-        if (!empty($project->bab4_content) && (empty($project->bab5_content) || strlen(trim(strip_tags($project->bab5_content))) < 120)) {
-            $project->bab5_content = $this->buildDefaultBab5Content($project);
-            $project->save();
         }
 
         $hasMathUpdate = false;
@@ -3461,6 +4547,16 @@ class GeneratorController extends Controller
             ? $this->billing()->getFreeDownloadStatus($authUser)
             : ['docx_used' => 0, 'docx_remaining' => 1, 'pdf_used' => 0, 'pdf_remaining' => 1];
         $stateHash = md5((string) json_encode([$chapters, $meta, $project->judul, $project->prodi, $unlocked], JSON_UNESCAPED_UNICODE));
+        $knownHash = trim((string) request()->query('known_hash', ''));
+        if ($knownHash !== '' && hash_equals($stateHash, $knownHash)) {
+            return $this->applyNoStoreHeaders(response()->json([
+                'status' => 'unchanged',
+                'state_hash' => $stateHash,
+                'updated_ts' => optional($project->updated_at)->timestamp ?? 0,
+                'project_unlocked' => $unlocked,
+                'free_download_status' => $freeDownloadStatus,
+            ]));
+        }
 
         return $this->applyNoStoreHeaders(response()->json([
             'status' => 'success',
@@ -3505,7 +4601,15 @@ class GeneratorController extends Controller
             $meta['data_awal'] = trim($request->input('data_awal'));
         }
         if ($request->filled('tahap_pengerjaan')) {
-            $meta['tahap_pengerjaan'] = $request->input('tahap_pengerjaan');
+            $newTahap = trim((string) $request->input('tahap_pengerjaan'));
+            $meta['tahap_pengerjaan'] = $newTahap;
+            $isNowProposal = str_contains(strtolower($newTahap), 'proposal');
+            $meta['jenis_penelitian'] = $isNowProposal ? 'Proposal Skripsi (S1)' : 'Skripsi (S1)';
+            $project->sumber_data = $meta['jenis_penelitian'];
+            // Reset cache HTML halaman depan jika tahap berubah dari Proposal ke Skripsi Lengkap agar judul sampul langsung berubah menjadi SKRIPSI
+            if (!$isNowProposal && !empty($meta['front_matter_html']) && stripos((string) $meta['front_matter_html'], 'PROPOSAL') !== false) {
+                unset($meta['front_matter_html']);
+            }
         }
 
         $project->citation_validation = json_encode($meta, JSON_UNESCAPED_UNICODE);
@@ -3609,7 +4713,7 @@ Syarat WAJIB:
             . "Baris 4: RUMUSAN: <1 kalimat pertanyaan rumusan masalah yang paling tajam untuk salah satu judul di atas>";
 
         try {
-            $raw = $this->ai->generateText($prompt, 'auto');
+            $raw = $this->ai->generateText($prompt, 'fast');
             $lines = array_values(array_filter(array_map('trim', explode("\n", (string) $raw)), fn($l) => strlen($l) > 12));
             $titles = [];
             $rumusan = '';
@@ -3786,8 +4890,10 @@ Syarat WAJIB:
             }
 
             if ($scope === 'all' || $scope === 'int') {
+                $enKeyword = self::translateAcademicIndonesianToEnglish($keyword);
+                $intQuery = $this->buildJournalSearchQuery($enKeyword, 5) ?: $enKeyword;
                 $oaInt = Http::timeout(10)->withHeaders($headers)->get('https://api.openalex.org/works', [
-                    'search' => $keyword,
+                    'search' => $intQuery,
                     'filter' => 'from_publication_date:2021-01-01,to_publication_date:2026-12-31,language:en',
                     'per-page' => $scope === 'int' ? 10 : 5,
                 ]);
@@ -3802,8 +4908,11 @@ Syarat WAJIB:
 
             // CrossRef query jika hasil masih sedikit (database DOI publikasi nyata dunia 2021-2026)
             if (count($journalsId) + count($journalsInt) < 4) {
+                $crKeyword = $scope === 'int'
+                    ? (self::translateAcademicIndonesianToEnglish($keyword) ?: $keyword)
+                    : $keyword;
                 $crRes = Http::timeout(10)->withHeaders($headers)->get('https://api.crossref.org/works', [
-                    'query' => $keyword,
+                    'query' => $crKeyword,
                     'filter' => 'from-pub-date:2021-01-01,until-pub-date:2026-12-31',
                     'rows' => 10,
                     'select' => 'title,author,container-title,published,volume,issue,page,DOI,URL'
@@ -3879,21 +4988,18 @@ ATURAN KETAT:
                         $jVenue = trim($parts[3]);
                         $rawYear = isset($parts[4]) ? (int) preg_replace('/\D/', '', $parts[4]) : 2024;
                         $jYear = (string) min(2026, max(2021, $rawYear ?: 2024));
-                        $rawLink = isset($parts[5]) ? trim($parts[5]) : '';
-                        $doiLink = (str_starts_with($rawLink, 'http') || str_starts_with($rawLink, '10.'))
-                            ? (str_starts_with($rawLink, 'http') ? $rawLink : 'https://doi.org/' . $rawLink)
-                            : ('https://scholar.google.com/scholar?q=' . urlencode($jTitle));
+                        $scholarLink = 'https://scholar.google.com/scholar?q=' . urlencode($jTitle . ' ' . $jAuthor);
 
                         $entry = [
                             'title' => $jTitle,
                             'author' => $jAuthor,
                             'journal' => $jVenue,
                             'year' => $jYear,
-                            'pdf_url' => $doiLink,
-                            'doi_url' => $doiLink,
-                            'citation' => "{$jAuthor} ({$jYear}). {$jTitle}. {$jVenue}. {$doiLink}",
+                            'pdf_url' => $scholarLink,
+                            'doi_url' => $scholarLink,
+                            'citation' => "{$jAuthor} ({$jYear}). {$jTitle}. {$jVenue}.",
                             'scope' => $scopeLabel,
-                            'is_real_oa' => true,
+                            'is_real_oa' => false,
                         ];
 
                         if ($isIndo && ($scope === 'all' || $scope === 'id')) {
@@ -3938,7 +5044,7 @@ ATURAN KETAT:
 
     public function askAi(Request $request)
     {
-        $request->validate(['message' => 'required']);
+        $request->validate(['message' => 'required|string|max:5000']);
         $model = $request->input('model', 'auto');
         $rawMsg = trim($request->message);
         $lowerMsg = strtolower($rawMsg);
@@ -3983,11 +5089,11 @@ Pertanyaan Mahasiswa:
 \"{$rawMsg}\"";
 
             $response = $this->ai->generateText($prompt, $model);
-            $cleanResponse = trim(strip_tags($response));
+            $cleanResponse = trim(self::safeStripHtmlTags($response));
 
             return response()->json([
                 'status' => 'success',
-                'reply' => nl2br($cleanResponse)
+                'reply' => nl2br(e($cleanResponse))
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -4014,10 +5120,13 @@ Pertanyaan Mahasiswa:
             ? "\nLANGUAGE REQUIREMENT (HIGHEST PRIORITY): The student selected ENGLISH writing language. Write ALL chapter headings, sub-headings, paragraphs, tables, diagram labels, and citations in formal Academic English (American/British consistent), NOT Indonesian!\n"
             : '';
         $sumberArr = is_array($sitasi['sumber'] ?? null) ? implode(', ', $sitasi['sumber']) : 'Umum, Terindeks Sinta';
-        $formatNomor = (string) ($meta['format_nomor'] ?? '1.1');
-        $formatNomorRule = str_starts_with(strtoupper(trim($formatNomor)), 'A')
-            ? '8. Format Sub-bab: Tulis judul sub-bab pada baris tersendiri menggunakan PENOMORAN HURUF KAPITAL (contoh: A. Latar Belakang Masalah, B. Rumusan Masalah, dst., anak sub-bab: 1., 2., dst.).'
-            : '8. Format Sub-bab: Tulis nomor sub-bab pada baris tersendiri menggunakan penomoran desimal (contoh: 1.1 Latar Belakang Masalah, 1.2 Rumusan Masalah, dst.).';
+        $formatNomor = strtoupper(trim((string) ($meta['format_nomor'] ?? '1.1')));
+        $formatNomorRule = match ($formatNomor) {
+            'A.' => '8. Format Sub-bab: Tulis judul sub-bab pada baris tersendiri menggunakan PENOMORAN HURUF KAPITAL KLASIK (contoh: A. Latar Belakang Masalah, B. Rumusan Masalah, dst.; anak sub-bab memakai angka 1., 2., dst.; sub-anak memakai a., b.).',
+            'A.1' => '8. Format Sub-bab: Tulis judul sub-bab pada baris tersendiri menggunakan PENOMORAN HURUF-DESIMAL (contoh: A. Latar Belakang Masalah, B. Rumusan Masalah; anak sub-bab memakai A.1, A.2, B.1, B.2).',
+            'I.A' => '8. Format Sub-bab: Tulis judul sub-bab utama menggunakan ANGKA ROMAWI (contoh: I. Latar Belakang Masalah, II. Rumusan Masalah; anak sub-bab memakai A., B.; sub-anak memakai 1., 2.).',
+            default => '8. Format Sub-bab: Tulis nomor sub-bab pada baris tersendiri menggunakan PENOMORAN DESIMAL BERTINGKAT (contoh: 1.1 Latar Belakang Masalah, 1.2 Rumusan Masalah; anak sub-bab 1.1.1, 1.1.2).',
+        };
 
         $skillPath = resource_path('skills/skripsi_indonesia_skill.md');
         $skillRules = file_exists($skillPath)
@@ -4046,13 +5155,19 @@ Pertanyaan Mahasiswa:
         $styleGuideMaster = $this->buildCitationStyleGuide((string) $gayaSitasi);
         $inTextExampleMaster = $styleGuideMaster['in_text_example'];
 
+        $effectiveMetodeMaster = self::normalizeAccidentalMethodMismatch(
+            (string) ($project->prodi ?? ''),
+            (string) ($project->judul ?? ''),
+            (string) ($project->metode_penelitian ?? '')
+        );
+
         return "PERAN: Anda adalah Profesor dan Pembimbing Tugas Akhir Senior di Perguruan Tinggi Indonesia.
 
 KONTEKS PENELITIAN:
 - Jenis Karya Ilmiah: " . ($meta['jenis_penelitian'] ?? 'Skripsi (S1)') . "
 - Judul: {$project->judul}
 - Program Studi: {$project->prodi}
-- Metode Penelitian: {$project->metode_penelitian}
+- Metode Penelitian: {$effectiveMetodeMaster}
 - Pengaturan Sitasi: Gaya {$gayaSitasi} | Tahun Terbit Minimum: {$tahunMin} | Asal Referensi: {$asalRef} ({$sumberArr}) | Bahasa Penulisan: {$bahasa}
 {$bahasaOverride}{$extraContext}{$verifiedRefText}
 PEDOMAN STANDAR PENULISAN SKRIPSI INDONESIA (GITHUB ACADEMIC SKILL):
@@ -4071,8 +5186,10 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
    - CONTOH DAFTAR PUSTAKA {$styleGuideMaster['label']}: {$styleGuideMaster['bib_example']}
    - TAHUN TERBIT REFERENSI WAJIB MINIMAL TAHUN {$tahunMin} DAN MAKSIMAL TAHUN 2026.
    - DILARANG KERAS MENGARANG ATAU MEMBUAT SUMBER/PENULIS/JURNAL FIKTIF! Setiap nama peneliti, tahun, judul publikasi, dan nama jurnal ilmiah yang dikutip WAJIB berasal dari literatur ilmiah asli yang benar-benar terbit di jurnal nasional (SINTA/Garuda/Kemdikbud) atau internasional (Scopus/IEEE/Elsevier/Springer/OpenAlex) atau laporan otoritas data resmi (BPS, Kemendikbudristek, APJII, We Are Social / DataReportal). DILARANG menulis contoh nama fiktif seperti 'Pratama dan Pamungkas' atau 'Nahdhudin'!
-   - Di Bab I (Latar Belakang): Prioritaskan kutipan dari 'REFERENSI JURNAL ILMIAH TERVERIFIKASI' di atas dan data resmi institusi.
-   - Pada Tabel Penelitian Terdahulu (Bab II): Cantumkan 3-5 penelitian terdahulu yang ASLI dan RELEVAN dengan topik judul '{$project->judul}', mencakup nama peneliti riil, tahun publikasi riil ({$tahunMin}-2026), judul artikel riil, metode/desain, metrik hasil terukur, dan celah penelitian (research gap).
+   - Di Bab I (Latar Belakang & Keaslian Penelitian): WAJIB menyitir minimal 6–8 referensi ilmiah unik dari 'BANK REFERENSI JURNAL ILMIAH TERVERIFIKASI' di atas dan data resmi institusi (WHO/Kemenkes/BPS/OJK/Kemendikbudristek/APJII), termasuk menyitir 3–4 studi terdahulu di sub-bab Keaslian Penelitian dengan tahun dalam kurung. DILARANG hanya mengutip 2–3 referensi!
+   - Di Bab II (Tinjauan Pustaka & Penelitian Terdahulu): **SETIAP sub-bab / anak sub-bab teori (`2.1.1`, `2.1.2`, `2.1.3`, `2.1.4`, dst.) WAJIB memuat minimal 2–3 sitasi ilmiah di dalam teksnya** (mengombinasikan jurnal terverifikasi tahun {$tahunMin}–2026 dari Bank Referensi di atas beserta buku/paper teori kanonik induk yang nyata sesuai bidang — seperti Manning, Raghavan, & Schütze; Jurafsky & Martin; Han, Pei, & Tong; Pressman & Maxim; Sommerville; Sugiyono; Creswell & Creswell; Ghozali; Hair et al.; Notoatmodjo; Dahlan; Miles, Huberman, & Saldana; atau Marzuki). **DILARANG KERAS ada satu pun sub-bab `2.1.x` yang polos tanpa sitasi!** Selain itu, sub-bab Penelitian Terdahulu & Tabel 2.1 WAJIB memuat **minimal 5–6 jurnal terdahulu berbeda** (tahun {$tahunMin}–2026) sehingga Bab II memiliki minimal 12–16 referensi unik!
+   - Di Bab III (Metodologi Penelitian): **SETIAP sub-bab metodologi** (Desain Penelitian, Teknik Sampling/Dataset, Instrumen/Pra-pemrosesan, Pembobotan Fitur/Uji Validitas, Algoritma/Teknik Analisis Data, dan Evaluasi/Pengujian) **WAJIB memuat minimal 1–2 sitasi metodologis nyata** (total minimal **6–8 referensi di Bab III**). DILARANG menulis sub-bab metodologi atau rumus tanpa sitasi sumbernya!
+   - Di Bab IV (Pembahasan): WAJIB membandingkan dan mengonfrontasikan hasil penelitian secara eksplisit dengan **minimal 6–8 sitasi** dari jurnal penelitian terdahulu & teori Bab II, sehingga Proposal (Bab I–III) memiliki minimal 18–25 referensi dan Skripsi Lengkap (Bab I–V) memiliki minimal 22–32 referensi di Daftar Pustaka!
 5. Standar Rumus & Notasi Statistik (DILARANG KODE LATEX MENTAH):
    - DILARANG KERAS menghasilkan sintaks LaTeX mentah seperti \\frac{}{}, \\hat{}, {,}, \\approx, atau tanda dollar \$ ... \$.
    - Tuliskan rumus dalam teks akademik bersih dengan notasi simbolik (lalu isi angka perhitungan orisinal sesuai topik/data proyek saat ini):
@@ -4106,7 +5223,20 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
 
         $judulLower = strtolower($project->judul ?? '');
         $prodiLower = strtolower($project->prodi ?? '');
-        $metodeLower = strtolower($project->metode_penelitian ?? '');
+        $effectiveMetode = self::normalizeAccidentalMethodMismatch(
+            (string) ($project->prodi ?? ''),
+            (string) ($project->judul ?? ''),
+            (string) ($project->metode_penelitian ?? '')
+        );
+        $metodeLower = strtolower($effectiveMetode);
+        $formatNomor = strtoupper(trim((string) ($meta['format_nomor'] ?? '1.1')));
+        $isAlphaNumbering = in_array($formatNomor, ['A.', 'A.1', 'I.A'], true);
+        $alphaNumberingNote = match ($formatNomor) {
+            'A.' => "\nPERINGATAN PENOMORAN HURUF KAPITAL KLASIK AKTIF: Mahasiswa memilih Format Penomoran 'A. / 1. / a.'. Ubah seluruh penomoran sub-bab desimal (1.1, 1.2 / 2.1, 2.2 / 3.1, 3.2 / dst.) di bawah menjadi huruf kapital 'A. Judul Sub-bab', 'B. Judul Sub-bab', dst., dan anak sub-bab menggunakan '1.', '2.', dst.!\n",
+            'A.1' => "\nPERINGATAN PENOMORAN HURUF-DESIMAL AKTIF: Mahasiswa memilih Format Penomoran 'A. / A.1'. Ubah seluruh sub-bab utama menjadi 'A. Judul Sub-bab', 'B. Judul Sub-bab', dan anak sub-bab menjadi 'A.1', 'A.2', 'B.1', dst.!\n",
+            'I.A' => "\nPERINGATAN PENOMORAN ROMAWI-HURUF AKTIF: Mahasiswa memilih Format Penomoran 'I. / A. / 1.'. Ubah seluruh sub-bab utama menjadi 'I. Judul Sub-bab', 'II. Judul Sub-bab', dan anak sub-bab menjadi 'A.', 'B.', dst.!\n",
+            default => '',
+        };
 
         // Integrasi Data Awal Penelitian (Kondisi Nyata / Angka Observasi Awal Mahasiswa)
         $dataAwalPrompt = "";
@@ -4154,7 +5284,7 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             || str_contains($judulLower, 'deep learning')
             || str_contains($judulLower, 'klasifikasi')
             || str_contains($judulLower, 'neural network')
-            || (bool) preg_match('/\b(nlp|svm|cnn|lstm|k-means|decision tree|random forest|data mining)\b/i', $judulLower);
+            || (bool) preg_match('/\b(nlp|svm|cnn|yolo|lstm|k-means|decision tree|random forest|data mining|saw|topsis|ahp|moora)\b/i', $judulLower);
 
         $isTeknikNonIt = !$isInformatika && (
             str_contains($prodiLower, 'teknik sipil')
@@ -4171,6 +5301,7 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             || str_contains($prodiLower, 'akuntansi')
             || str_contains($prodiLower, 'ekonomi')
             || str_contains($prodiLower, 'bisnis')
+            || str_contains($prodiLower, 'agribisnis')
             || str_contains($prodiLower, 'perbankan')
             || str_contains($prodiLower, 'keuangan')
             || str_contains($prodiLower, 'pemasaran');
@@ -4187,6 +5318,15 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             || str_contains($judulLower, 'hipertensi')
             || str_contains($judulLower, 'puskesmas');
 
+        $isFarmasiLab = str_contains($prodiLower, 'farmasi')
+            && (bool) preg_match('/\b(formulasi|uji\s+aktivitas|ekstrak|antibakteri|antioksidan|kadar|sediaan|spektrofotometri|hplc|in\s+vitro|in\s+vivo|mencit|tikus|ic50|lc50|fraksi|simplisia)\b/i', $judulLower)
+            && !str_contains($judulLower, 'pasien');
+
+        $isMipaPertanian = !$isInformatika && !$isTeknikNonIt && !$isEkonomi && (
+            $isFarmasiLab
+            || (bool) preg_match('/\b(biologi|kimia|fisika|mikrobiologi|bioteknologi|pertanian|agroteknologi|agronomi|peternakan|perikanan|kelautan|kehutanan|teknologi\s+pangan|ilmu\s+pangan|hortikultura)\b/i', $prodiLower)
+        );
+
         $isHukum = str_contains($prodiLower, 'hukum')
             || str_contains($prodiLower, 'syariah')
             || str_contains($prodiLower, 'peradilan')
@@ -4199,12 +5339,6 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             || str_contains($judulLower, 'penegakan hukum')
             || str_contains($judulLower, 'undang-undang');
 
-        $isPsikologi = str_contains($prodiLower, 'psikologi')
-            || str_contains($judulLower, 'kecemasan')
-            || str_contains($judulLower, 'resiliensi')
-            || str_contains($judulLower, 'self-efficacy')
-            || str_contains($judulLower, 'burnout');
-
         $isKomunikasiSosial = str_contains($prodiLower, 'komunikasi')
             || str_contains($prodiLower, 'fisip')
             || str_contains($prodiLower, 'sosiologi')
@@ -4214,6 +5348,10 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             || str_contains($prodiLower, 'administrasi negara')
             || str_contains($prodiLower, 'kesejahteraan sosial');
 
+        $isHumaniora = !$isInformatika && !$isEkonomi && !$isKesehatan && !$isHukum && (
+            (bool) preg_match('/\b(sastra|linguistik|sejarah|filsafat|antropologi|budaya|seni|desain\s+komunikasi\s+visual|dkv)\b/i', $prodiLower)
+        );
+
         $isOlahraga = str_contains($prodiLower, 'olahraga')
             || str_contains($prodiLower, 'football')
             || str_contains($prodiLower, 'pjok')
@@ -4222,9 +5360,10 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
 
         $isAgamaIslam = str_contains($prodiLower, 'agama islam')
             || str_contains($prodiLower, 'tarbiyah')
-            || (bool) preg_match('/\b(pai|pgmi|kpi|mpi|syariah|fiqih|tafsir|hadis|dakwah|akhlaq|akidah)\b/i', $prodiLower);
+            || (bool) preg_match('/\b(pai|pgmi|kpi|mpi|syariah|fiqih|tafsir|hadis|dakwah|akhlaq|akidah|muamalah|ahwal)\b/i', $prodiLower);
 
-        $hasExplicitNonEduProdi = $isInformatika || $isTeknikNonIt || $isEkonomi || $isKesehatan || $isHukum || $isPsikologi || $isKomunikasiSosial;
+        $isExplicitPsikologiProdi = str_contains($prodiLower, 'psikologi');
+        $hasExplicitNonEduProdi = $isInformatika || $isTeknikNonIt || $isEkonomi || $isKesehatan || $isMipaPertanian || $isHukum || $isExplicitPsikologiProdi || $isKomunikasiSosial || $isHumaniora;
 
         $isPendidikan = str_contains($prodiLower, 'pendidikan')
             || str_contains($prodiLower, 'fkip')
@@ -4244,6 +5383,16 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
                 || str_contains($judulLower, 'sekolah')
             ));
 
+        // Jangan biarkan kata "kecemasan/burnout" membajak prodi Keperawatan, Manajemen SDM, atau Pendidikan ke rumpun Psikologi FISIP
+        $isPsikologi = $isExplicitPsikologiProdi || (
+            !$isEkonomi && !$isKesehatan && !$isPendidikan && !$isInformatika && (
+                str_contains($judulLower, 'kecemasan')
+                || str_contains($judulLower, 'resiliensi')
+                || str_contains($judulLower, 'self-efficacy')
+                || str_contains($judulLower, 'burnout')
+            )
+        );
+
         $hasMlIntent = str_contains($judulLower, 'sentimen')
             || str_contains($judulLower, 'sentiment')
             || str_contains($judulLower, 'klasifikasi')
@@ -4253,9 +5402,22 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             || str_contains($judulLower, 'deep learning')
             || str_contains($judulLower, 'clustering')
             || str_contains($judulLower, 'data mining')
-            || (bool) preg_match('/\b(svm|cnn|lstm|rnn|knn|k-means|decision tree|random forest|nlp)\b/i', $judulLower);
+            || (bool) preg_match('/\b(svm|cnn|yolo|lstm|rnn|knn|k-means|decision tree|random forest|nlp|saw|topsis|ahp|moora)\b/i', $judulLower);
 
-        $isRnD = str_contains($metodeLower, 'r&d')
+        // Sub-domain Informatika agar CV, SPK, dan Tabular ML tidak dipaksa Text Stemming / TF-IDF
+        $hasNlpTextSignal = (bool) preg_match('/\b(sentimen|sentiment|komentar|ulasan|review|teks|text|nlp|berita|tweet|twitter|x\b|tiktok|youtube|instagram|dokumen|abstrak|emosi|hoaks|hoax|spam|hate\s+speech|ujaran\s+kebencian)\b/i', $judulLower);
+        $isItSpk = $isInformatika && !$hasNlpTextSignal && (bool) preg_match('/\b(spk|sistem\s+pendukung\s+keputusan|decision\s+support|saw|topsis|ahp|moora|electre|promethee|vikor|smart\b|weighted\s+product)\b/i', $judulLower);
+        $isItVision = $isInformatika && !$hasNlpTextSignal && !$isItSpk && (bool) preg_match('/\b(citra|image|deteksi\s+objek|object\s+detection|yolo|cnn|convolutional|resnet|mobilenet|efficientnet|pengenalan\s+wajah|face\s+recognition|segmentasi|u-net|klasifikasi\s+gambar|klasifikasi\s+daun|klasifikasi\s+penyakit\s+tanaman)\b/i', $judulLower);
+        $isItTabular = $isInformatika && !$hasNlpTextSignal && !$isItSpk && !$isItVision && (bool) preg_match('/\b(prediksi|peramalan|forecasting|clustering|klasterisasi|k-means|dbscan|apriori|fp-growth|asosiasi|churn|kelulusan|penjualan|harga|saham|cuaca|diabetes|stunting)\b/i', $judulLower);
+
+        // R&D Pendidikan (ADDIE / 4D / Borg & Gall) dipisahkan tegas dari R&D Rekayasa Perangkat Lunak IT (SDLC / UML / Black-Box)
+        $isRnDPendidikan = $isPendidikan && !$isInformatika && (
+            str_contains($metodeLower, 'r&d')
+            || (bool) preg_match('/\b(pengembangan\s+(?:media|modul|e-modul|lkpd|bahan\s+ajar|instrumen|perangkat\s+pembelajaran|video\s+pembelajaran|komik)|addie|model\s+4d|4-d|borg\s+&\s+gall|borg\s+and\s+gall|plomp)\b/i', $judulLower)
+        );
+
+        $isRnD = !$isRnDPendidikan && (
+            str_contains($metodeLower, 'r&d')
             || str_contains($metodeLower, 'waterfall')
             || str_contains($metodeLower, 'agile')
             || str_contains($metodeLower, 'prototype')
@@ -4270,7 +5432,8 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
                 || str_contains($judulLower, 'berbasis mobile')
                 || str_contains($judulLower, 'website')
                 || str_contains($judulLower, 'android')
-            ));
+            ))
+        );
 
         $isPtk = str_contains($metodeLower, 'ptk')
             || str_contains($metodeLower, 'tindakan kelas');
@@ -4283,12 +5446,14 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
         $isMixedMethod = str_contains($metodeLower, 'mixed');
 
         $isKualitatif = str_contains($metodeLower, 'kualitatif')
-            || str_contains($metodeLower, 'normatif');
+            || str_contains($metodeLower, 'normatif')
+            || ($isHumaniora && !str_contains($metodeLower, 'kuantitatif'));
 
         $isPengaruh = str_contains($judulLower, 'pengaruh')
             || str_contains($judulLower, 'hubungan')
             || str_contains($judulLower, 'dampak')
-            || str_contains($judulLower, 'korelasi');
+            || str_contains($judulLower, 'korelasi')
+            || str_contains($judulLower, 'prediktor');
 
         // Deteksi Tahap Proposal vs Skripsi Lengkap
         $isProposal = str_contains(strtolower($meta['tahap_pengerjaan'] ?? ''), 'proposal')
@@ -4322,6 +5487,8 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
                 $dataRiilPrompt .= "- Teknik Evaluasi / Pengujian Statistik: {$dataRiil['evaluasi']}\n";
             if (!empty($dataRiil['rumus']))
                 $dataRiilPrompt .= "- Rumus Matematika / Statistik yang Wajib Dijabarkan: {$dataRiil['rumus']}\n";
+            if (!empty($dataRiil['tables_markdown']))
+                $dataRiilPrompt .= "- TABEL HASIL OLAH DATA RIIL MAHASISWA (WAJIB DISAJIKAN UTUH DI BAB IV):\n{$dataRiil['tables_markdown']}\n";
 
             $dataRiilPrompt .= "PERINGATAN KERAS & ATURAN MUTLAK:\n" .
                 "1. AI WAJIB menyematkan angka-angka, metrik, sampel, dan tabel di atas ke dalam naskah narasi dan tabel perhitungan secara PERSIS. DILARANG KERAS mengarang angka lain yang bertentangan!\n" .
@@ -4333,24 +5500,24 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
         $benangMerah = $this->extractProjectBenangMerah($project);
         $context = "";
         if ($bab == 'bab2')
-            $context = $benangMerah . "\nKONTEKS BAB I (PERTAHANKAN BENANG MERAH RUMUSAN MASALAH & VARIABEL):\n" . Str::limit(strip_tags((string) $project->bab1_content), 3200);
+            $context = $benangMerah . "\nKONTEKS BAB I (PERTAHANKAN BENANG MERAH RUMUSAN MASALAH & VARIABEL):\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab1_content), 3800);
         elseif ($bab == 'bab3')
-            $context = $benangMerah . "\nKONTEKS BAB I & BAB II (PERTAHANKAN KONSISTENSI VARIABEL, INDIKATOR & HIPOTESIS):\n" . Str::limit(strip_tags((string) $project->bab1_content), 1600) . "\n\n" . Str::limit(strip_tags((string) $project->bab2_content), 1800);
+            $context = $benangMerah . "\nKONTEKS BAB I & BAB II (PERTAHANKAN KONSISTENSI VARIABEL, INDIKATOR & HIPOTESIS — JANGAN UBAH DESAIN/VARIABEL!):\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab1_content), 2800) . "\n\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab2_content), 3400);
         elseif ($bab == 'bab4')
-            $context = $benangMerah . "\nKONTEKS BAB I & BAB III (JAWAB SEMUA RUMUSAN MASALAH & GUNAKAN METODE/SAMPEL BAB III):\n" . Str::limit(strip_tags((string) $project->bab1_content), 1500) . "\n\n" . Str::limit(strip_tags((string) $project->bab3_content), 2000);
+            $context = $benangMerah . "\nKONTEKS BAB I, BAB II (TEORI & TABEL 2.1 PENELITIAN TERDAHULU UNTUK PEMBAHASAN) & BAB III (METODE, SAMPEL & INSTRUMEN TERKUNCI):\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab1_content), 2200) . "\n\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab2_content), 2800) . "\n\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab3_content), 3600);
         elseif ($bab == 'bab5') {
-            $b4FullPlain = trim(strip_tags((string) $project->bab4_content));
-            $b4ContextSnippet = mb_strlen($b4FullPlain) > 8500
-                ? mb_substr($b4FullPlain, 0, 5200) . "\n[...]\n" . mb_substr($b4FullPlain, -3300)
+            $b4FullPlain = trim(self::safeStripHtmlTags((string) $project->bab4_content));
+            $b4ContextSnippet = mb_strlen($b4FullPlain) > 10500
+                ? mb_substr($b4FullPlain, 0, 6200) . "\n[...]\n" . mb_substr($b4FullPlain, -4300)
                 : $b4FullPlain;
             $context = $benangMerah
-                . "\nRINGKASAN BAB I:\n" . Str::limit(strip_tags((string) $project->bab1_content), 1600)
+                . "\nRINGKASAN BAB I:\n" . Str::limit(self::safeStripHtmlTags((string) $project->bab1_content), 2200)
                 . "\n\nHASIL PENELITIAN BAB IV (UTUH — AWAL & AKHIR TERJAGA AGAR SEMUA ANGKA & PENGUJIAN TIDAK TERPOTONG):\n" . $b4ContextSnippet;
             $allText = $project->bab1_content . " " . $project->bab2_content . " " . $project->bab3_content . " " . $project->bab4_content;
             $citationsList = $this->extractInTextCitations($allText);
             $citationsStr = !empty($citationsList) ? implode("\n- ", $citationsList) : "- Tidak ada sitasi terdeteksi";
             $context .= "\n\n=== DAFTAR SITASI ASLI YANG MUNCUL DALAM NASKAH BAB 1 S/D 4 (WAJIB DIBUATKAN DAFTAR PUSTAKANYA) ===\n- " . $citationsStr;
-            $context .= "\n\n=== RINGKASAN ISI TEKS DARI BAB 1 SAMPAI BAB 4 ===\n" . Str::limit(strip_tags($allText), 9000);
+            $context .= "\n\n=== RINGKASAN ISI TEKS DARI BAB 1 SAMPAI BAB 4 ===\n" . Str::limit(self::safeStripHtmlTags($allText), 10000);
         }
 
         // Penyesuaian Sub-bab 2.4 otomatis mengikuti metode penelitian di form (Kualitatif/Studi Pustaka TIDAK memakai hipotesis statistik H0/H1)
@@ -4365,13 +5532,43 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
             ? "\nKHUSUS PRODI KEOLAHRAGAAN / PENDIDIKAN JASMANI / FOOTBALL EDUCATION: Gunakan terminologi kepelatihan, pedagogi olahraga, kebugaran/keterampilan gerak, atau manajemen pembinaan atlet/SSB secara tepat sesuai fokus judul."
             : "";
 
-        // Bab II Sesuai Rumpun Ilmu & WAJIB KERANGKA BERPIKIR DISESUAIKAN DENGAN JUDUL & JURUSAN
+        $syariahLawNote = ($isHukum && $isAgamaIslam)
+            ? "\nKHUSUS PRODI HUKUM ISLAM / SYARIAH / MUAMALAH / AHWAL AL-SYAKHSHIYYAH: Selain peraturan perundang-undangan positif Indonesia, WAJIB integrasikan sumber hukum Islam (dalil Al-Qur'an/Hadis relevan, Kaidah Fiqhiyyah / Ushul Fiqh, Maqashid Syariah, Kompilasi Hukum Islam [KHI] / KHES, atau Fatwa DSN-MUI sesuai topik judul)."
+            : "";
+
+        // Bab II Sesuai Rumpun Ilmu & WAJIB KERANGKA BERPIKIR DISESUAIKAN DENGAN VARIABEL KONKRET JUDUL & JURUSAN
         $bab2Prompt = match (true) {
+            $isRnDPendidikan => "
+TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) PENELITIAN DAN PENGEMBANGAN (R&D) PENDIDIKAN (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.{$paiContextNote}{$olahragaContextNote}
+WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
+2.1 Landasan Teori (Uraikan teori pedagogis pembelajaran, teori dan karakteristik produk/media/modul/LKPD yang dikembangkan pada '{$project->judul}', model pengembangan R&D pendidikan [ADDIE / 4D Thiagarajan / Borg & Gall / Plomp], serta kriteria kualitas produk pendidikan menurut Nieveen: Kevalidan [Validity], Kepraktisan [Practicality], dan Keefektifan [Effectiveness]. DILARANG memasukkan UML/ERD/Black-Box software IT kecuali produknya adalah aplikasi perangkat lunak!).
+2.2 Penelitian Terdahulu (WAJIB cantumkan 3-5 penelitian R&D pendidikan ASLI dari jurnal SINTA/Scopus periode {$tahunMin}-2026 diikuti TABEL perbandingan:
+Tabel 2.1 Sintesis Penelitian Terdahulu
+| No | Peneliti & Tahun | Judul Penelitian | Model Pengembangan | Hasil Validasi & Efektivitas | Celah & Kebaruan Produk |
+).
+2.3 Kerangka Berpikir Pengembangan Produk (Uraikan alur analisis masalah pembelajaran, kebutuhan produk ajar, desain & validasi ahli, hingga uji praktikalitas dan efektivitas belajar siswa.
+WAJIB tuliskan nama produk & variabel spesifik dari judul '{$project->judul}' di dalam kotak diagram berikut:
+Gambar 2.1 Bagan Kerangka Berpikir Pengembangan Produk Pembelajaran
+```
+[Analisis Masalah & Kebutuhan Pembelajaran pada '{$project->judul}']
+↓
+[Perancangan Desain Produk Pembelajaran & Instrumen Evaluasi]
+↓
+[Validasi Kelayakan oleh Ahli Materi & Ahli Media serta Revisi Produk]
+↓
+[Uji Praktikalitas (Guru & Siswa) dan Uji Efektivitas (N-Gain)]
+↓
+[Produk Pembelajaran Valid, Praktis, dan Efektif Meningkatkan Capaian Siswa]
+```
+).
+2.4 Pertanyaan Penelitian / Hipotesis Produk (Rumuskan dugaan kevalidan, kepraktisan, dan keefektifan produk yang dikembangkan).",
+
             $isRnD => "
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA DAN LANDASAN TEORI) BIDANG REKAYASA PERANGKAT LUNAK / PENGEMBANGAN SISTEM (MINIMAL 1800 - 2500 KATA).
 Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
 WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
-2.1 Landasan Teori (Uraikan konsep dasar sistem informasi/aplikasi sesuai objek judul, arsitektur web/mobile dan basis data yang relevan, model pengembangan SDLC [Waterfall / Prototype / Agile / ADDIE], pemodelan berorientasi objek UML [Use Case, Activity, Sequence, Class Diagram / ERD], serta teori pengujian sistem Black-Box Testing dan evaluasi kegunaan UAT / System Usability Scale [SUS]. DILARANG memasukkan materi Text Mining/TF-IDF/Confusion Matrix kecuali judulnya membahas Machine Learning!).
+2.1 Landasan Teori (Uraikan konsep dasar sistem informasi/aplikasi sesuai objek judul, arsitektur web/mobile dan basis data yang relevan, model pengembangan SDLC [Waterfall / Prototype / Agile], pemodelan berorientasi objek UML [Use Case, Activity, Sequence, Class Diagram / ERD], serta teori pengujian sistem Black-Box Testing dan evaluasi kegunaan UAT / System Usability Scale [SUS]. DILARANG memasukkan materi Text Mining/TF-IDF/Confusion Matrix kecuali judulnya membahas Machine Learning!).
 2.2 Penelitian Terdahulu (WAJIB cantumkan 3-5 penelitian sistem/aplikasi ASLI dari jurnal bereputasi SINTA/Scopus periode {$tahunMin}-2026 yang relevan dengan '{$project->judul}'. Sajikan dalam narasi kritis diikuti TABEL perbandingan:
 Tabel 2.1 Sintesis Penelitian Terdahulu
 | No | Peneliti & Tahun | Judul Penelitian | Metode Pengembangan & Teknologi | Hasil / Pengujian Sistem | Persamaan, Perbedaan & Celah Penelitian |
@@ -4391,6 +5588,33 @@ Gambar 2.1 Bagan Kerangka Pemikiran Perancangan Sistem
 [Luaran: Sistem Informasi Teruji, Efektif & Mudah Digunakan]
 ```
 ).",
+
+            $isItSpk => "
+TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) BIDANG SISTEM PENDUKUNG KEPUTUSAN / DECISION SUPPORT SYSTEM (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
+WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
+2.1 Landasan Teori (Konsep Sistem Pendukung Keputusan [SPK / DSS], kriteria Benefit & Cost pada objek '{$project->judul}', teori dan tahapan rumus matematis metode SPK yang digunakan [SAW / TOPSIS / AHP / MOORA / WP / VIKOR] dalam teks Unicode bersih, serta pengujian konsistensi/sensitivitas perangkingan. DILARANG memasukkan Text Preprocessing/Stemming/TF-IDF!).
+2.2 Penelitian Terdahulu (Cantumkan 3-5 jurnal SPK bereputasi SINTA/Scopus periode {$tahunMin}-2026 diikuti Tabel 2.1 Sintesis Penelitian Terdahulu).
+2.3 Kerangka Pemikiran (Sajikan narasi & Gambar 2.1 Bagan Kerangka Pemikiran Sistem Pendukung Keputusan dengan kriteria spesifik sesuai judul '{$project->judul}').
+2.4 Hipotesis / Sasaran Kinerja Sistem.",
+
+            $isItVision => "
+TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) BIDANG PENGOLAHAN CITRA DIGITAL & COMPUTER VISION (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
+WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
+2.1 Landasan Teori (Konsep objek citra pada '{$project->judul}', Pra-Pemrosesan Citra Digital [Resize, Cropping, Normalisasi Piksel, Augmentasi Data], Arsitektur Deep Learning / Computer Vision [CNN / YOLO / Transfer Learning: Convolution, Pooling, Fully Connected, Fungsi Aktivasi & Loss Function] dalam Unicode bersih, serta Evaluasi Confusion Matrix / Akurasi / Precision / Recall / F1-Score / mAP. DILARANG memasukkan Stemming/Tokenizing teks!).
+2.2 Penelitian Terdahulu (Cantumkan 3-5 jurnal Computer Vision SINTA/Scopus periode {$tahunMin}-2026 diikuti Tabel 2.1 Sintesis Penelitian Terdahulu).
+2.3 Kerangka Pemikiran (Sajikan narasi & Gambar 2.1 Bagan Kerangka Pemikiran Klasifikasi/Deteksi Citra dalam blok kode vertikal).
+2.4 Batasan Kinerja / Hipotesis Model.",
+
+            $isItTabular => "
+TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) BIDANG DATA MINING / MACHINE LEARNING DATA TABULAR & PREDIKSI (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
+WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
+2.1 Landasan Teori (Konsep domain objek pada '{$project->judul}', Data Preprocessing Tabular [Missing Value Imputation, Outlier Handling, Encoding Variabel Kategorikal, Normalisasi Min-Max / Z-Score, Seleksi Fitur], Rumus Matematis Algoritma Utama dalam Unicode bersih, serta Metrik Evaluasi Kinerja yang tepat [Confusion Matrix/F1 untuk klasifikasi, RMSE/MAE/MAPE/R² untuk prediksi/regresi, atau Silhouette Score/DBI untuk clustering]. DILARANG memaksakan Tokenizing/Stemming teks bila data berupa numerik/tabular!).
+2.2 Penelitian Terdahulu (Cantumkan 3-5 jurnal Data Mining SINTA/Scopus periode {$tahunMin}-2026 diikuti Tabel 2.1 Sintesis Penelitian Terdahulu).
+2.3 Kerangka Pemikiran (Sajikan narasi & Gambar 2.1 Bagan Kerangka Pemikiran Penelitian Komputasi dalam blok kode vertikal).
+2.4 Hipotesis / Target Evaluasi Model.",
 
             $isInformatika => "
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) BIDANG INFORMATIKA / ILMU KOMPUTER / SISTEM CERDAS (MINIMAL 1800 - 2500 KATA).
@@ -4417,6 +5641,15 @@ Gambar 2.1 Bagan Kerangka Pemikiran Penelitian
 ```
 ).
 2.4 Batasan Kinerja / Hipotesis Penelitian (Kemukakan ekspektasi performa model atau hipotesis penelitian secara tegas).",
+
+            $isMipaPertanian => "
+TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) BIDANG SAINS EKSPERIMENTAL LABORATORIUM / MIPA / FARMASI SAINS / PERTANIAN ({$project->prodi}) (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
+WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
+2.1 Landasan Teori Ilmiah (Taksonomi/karakteristik bahan uji atau senyawa/organisme, mekanisme biokimia/fisikokimia/agronomis pada '{$project->judul}', metode ekstraksi/formulasi/perlakuan laboratorium, parameter mutu atau standar Farmakope Indonesia / SNI / AOAC yang relevan).
+2.2 Penelitian Terdahulu (Cantumkan 3-5 jurnal bereputasi SINTA/Scopus periode {$tahunMin}-2026 diikuti Tabel 2.1 Sintesis Penelitian Terdahulu: | No | Peneliti & Tahun | Judul Penelitian | Perlakuan & Desain | Temuan Utama | Celah Penelitian |).
+2.3 Kerangka Pemikiran Eksperimental (Uraikan mekanisme ilmiah bagaimana variasi perlakuan/konsentrasi/formulasi memengaruhi parameter uji, lalu sajikan Gambar 2.1 Bagan Kerangka Pemikiran Penelitian dengan MENULISKAN NAMA PERLAKUAN DAN PARAMETER UJI SPESIFIK DARI JUDUL '{$project->judul}', BUKAN teks placeholder generik!).
+2.4 Hipotesis Penelitian (Rumuskan H0 dan H1 mengenai pengaruh perlakuan terhadap parameter pengamatan secara tegas).",
 
             $isTeknikNonIt => "
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA DAN LANDASAN TEORI) BIDANG KETEKNIKAN ({$project->prodi}) (MINIMAL 1800 - 2500 KATA).
@@ -4470,7 +5703,7 @@ Gambar 2.1 Bagan Kerangka Konseptual Penelitian
 
             $isHukum => "
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA) BIDANG ILMU HUKUM / SYARIAH (MINIMAL 1800 - 2500 KATA).
-Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.{$syariahLawNote}
 WAJIB MEMUAT:
 2.1 Tinjauan Umum dan Landasan Yuridis (Teori Hukum Utama [Teori Kepastian Hukum, Keadilan, Kemanfaatan, Perlindungan Hukum, Efektivitas Hukum], asas-asas hukum, definisi konseptual istilah hukum, serta telaah peraturan perundang-undangan/pasal-pasal relevan di Indonesia).
 2.2 Tinjauan Pustaka Terdahulu / Keaslian Penelitian (Cantumkan 3-5 jurnal hukum terakreditasi SINTA periode {$tahunMin}-2026 diikuti TABEL perbandingan:
@@ -4478,10 +5711,10 @@ Tabel 2.1 Perbandingan Penelitian Hukum Terdahulu
 | No | Peneliti & Tahun | Judul Penelitian | Pendekatan Yuridis | Fokus & Temuan | Perbedaan & Kebaruan |
 ).
 2.3 Kerangka Pemikiran / Kerangka Konseptual Yuridis (Uraikan penalaran hukum dari norma/das Sollen, realitas penegakan hukum/das Sein, analisis perundang-undangan, hingga konstruksi hukum ideal. DILARANG mencantumkan hipotesis statistik H0/H1.
-Sajikan diagram dalam blok kode vertikal:
+Sajikan diagram dalam blok kode vertikal dengan menyebutkan regulasi & isu hukum spesifik sesuai '{$project->judul}':
 Gambar 2.1 Bagan Kerangka Pemikiran Yuridis
 ```
-[Permasalahan Hukum & Kesenjangan Norma (Das Sollen vs Das Sein)]
+[Permasalahan Hukum & Kesenjangan Norma pada '{$project->judul}']
 ↓
 [Landasan Yuridis: Peraturan Perundang-Undangan & Teori Hukum]
 ↓
@@ -4495,25 +5728,33 @@ Gambar 2.1 Bagan Kerangka Pemikiran Yuridis
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA, KERANGKA TEORI & KERANGKA KONSEP) BIDANG KESEHATAN / KEPERAWATAN / KEBIDANAN / FARMASI / KEDOKTERAN (MINIMAL 1800 - 2500 KATA).
 Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
 WAJIB MEMUAT:
-2.1 Landasan Teori Klinis & Keperawatan/Kesehatan (Patofisiologi/etiologi, konsep variabel independen & dependen, mekanisme biologis/fisiologis atau asuhan keperawatan, standar klinis Kemenkes/WHO/SDKI-SLKI-SIKI bila relevan, dan alat ukur klinis terstandar).
+2.1 Landasan Teori Klinis & Keperawatan/Kesehatan/Farmasi Klinis (Patofisiologi/etiologi, farmakoterapi/biomarker atau konsep variabel independen & dependen sesuai judul, mekanisme biologis/fisiologis atau asuhan klinis, standar klinis Kemenkes/WHO/IDSA/SDKI-SLKI-SIKI bila relevan, dan alat ukur klinis terstandar).
 2.2 Penelitian Terdahulu (WAJIB cantumkan 3-5 jurnal kesehatan bereputasi SINTA/PubMed/Scopus periode {$tahunMin}-2026 diikuti TABEL perbandingan:
 Tabel 2.1 Sintesis Penelitian Terdahulu
 | No | Peneliti & Tahun | Judul Penelitian | Desain & Sampel | Hasil Klinis (p-value / OR) | Celah Penelitian |
 ).
-2.3 Kerangka Teori dan Kerangka Konsep Penelitian (Jelaskan secara ringkas kerangka teori menyeluruh yang memengaruhi fenomena klinis, lalu turunkan menjadi Kerangka Konsep yang memfokuskan variabel independen terhadap variabel dependen yang diteliti.
-Lalu WAJIB sajikan DIAGRAM KERANGKA KONSEP dalam blok kode:
+2.3 Kerangka Teori dan Kerangka Konsep Penelitian (Jelaskan secara ringkas kerangka teori menyeluruh yang memengaruhi fenomena klinis, lalu turunkan menjadi Kerangka Konsep yang memfokuskan variabel independen/prediktor terhadap variabel dependen/luaran klinis yang diteliti.
+Lalu WAJIB sajikan DIAGRAM KERANGKA KONSEP dalam blok kode vertikal — WAJIB GANTI ISI KOTAK DENGAN NAMA VARIABEL INDEPENDEN DAN VARIABEL DEPENDEN NYATA DARI JUDUL '{$project->judul}', DILARANG menyalin kalimat placeholder '[Variabel Independen]' secara mentah!:
 Gambar 2.1 Diagram Kerangka Konsep Penelitian
 ```
-[Faktor Risiko / Intervensi / Variabel Independen Sesuai Judul]
+[Variabel Independen / Prediktor Klinis Spesifik pada '{$project->judul}']
 ↓
-[Mekanisme Fisiologis / Psikologis / Asuhan Klinis]
+[Mekanisme Patofisiologis / Farmakologis / Respons Klinis Pasien]
 ↓
-[Pengukuran Parameter Klinis & Uji Statistik Univariat–Bivariat]
+[Variabel Perancu Terkendali Berdasarkan Kriteria Inklusi & Eksklusi]
 ↓
-[Luaran Klinis / Variabel Dependen pada Pasien]
+[Variabel Dependen / Luaran Klinis Spesifik pada '{$project->judul}']
 ```
 ).
 {$bab2Sub24Default}",
+
+            $isHumaniora => "
+TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (LANDASAN TEORI DAN TINJAUAN PUSTAKA) BIDANG ILMU HUMANIORA / SASTRA / LINGUISTIK / SEJARAH / FILSAFAT ({$project->prodi}) (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
+WAJIB MEMUAT:
+2.1 Landasan Teoretis (Teori utama sesuai disiplin judul [mis. Semiotika, Stilistika, Pragmatik, Wacana Kritis, Sosiologi Sastra, Historiografi/Metodologi Sejarah, atau Hermeneutika], konsep kunci menurut ahli, dan dimensi analisis objek).
+2.2 Kajian Penelitian Terdahulu (Cantumkan 3-5 jurnal bereputasi SINTA/Scopus periode {$tahunMin}-2026 diikuti Tabel 2.1 Matriks Penelitian Terdahulu).
+2.3 Kerangka Berpikir Penelitian (Uraikan pisau analisis terhadap korpus/teks/arsip objek '{$project->judul}' disertai Gambar 2.1 Bagan Kerangka Berpikir Penelitian dalam blok kode vertikal. DILARANG menuliskan hipotesis statistik H0/H1!).",
 
             $isPsikologi || $isKomunikasiSosial => "
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB II (TINJAUAN PUSTAKA / KERANGKA TEORETIS) BIDANG PSIKOLOGI / ILMU KOMUNIKASI / SOSIOLOGI / FISIP (MINIMAL 1800 - 2500 KATA).
@@ -4617,36 +5858,55 @@ Gambar 2.1 Bagan Kerangka Pemikiran Penelitian
 {$bab2Sub24Default}"
         };
 
-        // Bab III Sesuai Rumpun Ilmu & Metode Penelitian (WAJIB Flowchart Vertikal Standar ANSI & Metodologi Valid di SEMUA Jurusan)
+        // Bab III Sesuai Rumpun Ilmu & Metode Penelitian (Bagan Alur Akademik Bersih untuk Non-IT & Flowchart ANSI untuk IT/Teknik)
+        $singleDesignLockRule = "\nATURAN KONSISTENSI DESAIN TUNGGAL BAB III (WAJIB PATUH 100%): Seluruh sub-bab Bab III dari awal hingga akhir WAJIB 100% konsisten pada SATU desain penelitian yang sama! DILARANG KERAS mencampur penelitian survei asosiatif/regresi angket Likert di awal bab dengan desain eksperimen (pretest-perlakuan-posttest & N-Gain) di akhir bab, atau mencampur metode kuantitatif dengan wawancara informan kualitatif (kecuali proyek eksplisit Mixed Method)!\n";
+
         $bab3Prompt = match (true) {
             $isStudiPustaka => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN STUDI PUSTAKA / LIBRARY RESEARCH) secara mendalam (MINIMAL 1700 - 2300 KATA).
-3.1 Jenis dan Pendekatan Penelitian (Penelitian Kepustakaan / Library Research dengan pendekatan kualitatif deskriptif-analitis atau sistematis).
+3.1 Jenis dan Pendekatan Penelitian (Penelitian Kepustakaan / Library Research dengan pendekatan kualitatif deskriptif-analitis atau Systematic Literature Review [SLR / PRISMA]).
 3.2 Sumber Data Penelitian (Sumber Data Primer berupa buku induk, dokumen resmi, atau jurnal utama; Sumber Data Sekunder berupa artikel ilmiah SINTA/Scopus {$tahunMin}-2026 dan prosiding).
-3.3 Kriteria Inklusi, Eksklusi, dan Strategi Pencarian Literatur (WAJIB sajikan Tabel 3.1 Kriteria Seleksi Literatur: | Aspek | Kriteria Inklusi | Kriteria Eksklusi |).
+3.3 Kriteria Inklusi, Eksklusi, dan Strategi Pencarian Literatur PRISMA (Identification, Screening, Eligibility, Included — WAJIB sajikan Tabel 3.1 Kriteria Seleksi Literatur: | Aspek | Kriteria Inklusi | Kriteria Eksklusi |).
 3.4 Teknik Pengumpulan Data Kepustakaan (Dokumentasi, penelusuran basis data akademik, inventarisasi & reduksi literatur).
 3.5 Teknik Analisis Data (Analisis Isi / Content Analysis, Analisis Komparatif, dan Sintesis Tematik) serta Uji Keabsahan Data (Triangulasi sumber & ketekunan telaah).
 3.6 Prosedur Penelitian Kepustakaan:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Studi Pustaka
+Gambar 3.1 Bagan Alur Prosedur Penelitian Studi Pustaka
 ```
-[Mulai]
-↓
 [Identifikasi Topik & Perumusan Masalah '{$project->judul}']
 ↓
-[Penelusuran Literatur pada Basis Data Ilmiah (OpenAlex/SINTA/Scopus)]
+[Penelusuran Literatur pada Basis Data Ilmiah (Identification)]
 ↓
-[Penyaringan Literatur Berdasarkan Kriteria Inklusi & Eksklusi]
+[Penyaringan Duplikasi, Judul & Abstrak (Screening)]
 ↓
-[Pengelompokan & Pengkodean Tematik Sumber Primer dan Sekunder]
+[Uji Kelayakan Teks Lengkap Sesuai Kriteria Inklusi-Eksklusi (Eligibility)]
 ↓
-[Evaluasi Validitas & Triangulasi Sumber Literatur]
+[Ekstraksi Data, Pengkodean Tematik & Sintesis Analisis Isi (Included)]
 ↓
-[Sintesis Analisis Isi & Penyusunan Temuan Teoretis]
-↓
-[Penyusunan Laporan Hasil Penelitian]
-↓
-[Selesai]
+[Penarikan Kesimpulan & Penyusunan Laporan Penelitian]
 ```",
+
+            $isRnDPendidikan => "
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN DAN PENGEMBANGAN / R&D PENDIDIKAN) secara mendalam (MINIMAL 1800 - 2400 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.{$paiContextNote}{$olahragaContextNote}
+3.1 Jenis dan Model Pengembangan (Research and Development [R&D] Pendidikan dengan model ADDIE [Analyze, Design, Develop, Implement, Evaluate] atau 4D Thiagarajan [Define, Design, Develop, Disseminate] — DILARANG memakai UML/ERD/Black-Box software IT kecuali produknya aplikasi!).
+3.2 Prosedur Pengembangan Produk (Uraikan rinci kegiatan pada setiap tahap pengembangan disertai Bagan Alur):
+Gambar 3.1 Bagan Alur Prosedur Pengembangan Produk (R&D Pendidikan)
+```
+[Tahap Analisis Kebutuhan Kurikulum, Guru & Karakteristik Peserta Didik]
+↓
+[Tahap Perancangan Desain Produk Pembelajaran & Instrumen Evaluasi]
+↓
+[Tahap Pengembangan Prototipe Produk & Validasi Ahli Materi-Media]
+↓
+[Revisi Produk Berdasarkan Masukan Validator & Uji Coba Kelompok Kecil]
+↓
+[Tahap Implementasi Lapangan: Uji Praktikalitas & Pretest-Posttest]
+↓
+[Tahap Evaluasi Kevalidan, Kepraktisan & Keefektifan (Skor N-Gain)]
+```
+3.3 Tempat, Waktu, dan Subjek Uji Coba (Validator ahli materi, validator ahli media/bahasa, guru praktisi, serta siswa uji coba terbatas & lapangan).
+3.4 Teknik dan Instrumen Pengumpulan Data (Lembar validasi ahli materi & media, angket respon kepraktisan guru & siswa, serta tes hasil belajar pretest-posttest; WAJIB sajikan Tabel 3.1 Kisi-kisi Instrumen Validasi & Evaluasi Produk).
+3.5 Teknik Analisis Data (Rumus persentase kevalidan / indeks Aiken's V beserta Tabel Kategori Kevalidan, analisis persentase kepraktisan, serta analisis keefektifan menggunakan Uji-t / Skor N-Gain g = (S_post - S_pre) / (S_ideal - S_pre)).",
 
             $isPtk => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN TINDAKAN KELAS / PTK) secara mendalam (MINIMAL 1800 - 2400 KATA).
@@ -4765,30 +6025,40 @@ Gambar 3.1 Diagram Alur (Flowchart) Pengembangan Sistem
 3.6 Metode Pengujian Sistem (Black-Box Testing & User Acceptance Testing / System Usability Scale).",
 
             $isHukum => "
-TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN HUKUM) secara mendalam (MINIMAL 1600 - 2200 KATA).
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN HUKUM) secara mendalam (MINIMAL 1600 - 2200 KATA).{$syariahLawNote}
 3.1 Jenis dan Pendekatan Penelitian (" . (str_contains($metodeLower, 'empiris') ? 'Yuridis Empiris / Sosiologi Hukum dengan pendekatan sosiologis, perundang-undangan [Statute Approach], dan kasus [Case Approach]' : 'Yuridis Normatif dengan pendekatan perundang-undangan [Statute Approach], konseptual [Conceptual Approach], dan kasus [Case Approach]') . ").
-3.2 Sumber Bahan Hukum dan Data Penelitian (Bahan Hukum Primer [UUD 1945, UU, PP, Putusan], Bahan Hukum Sekunder [Buku/Jurnal/Doktrin], Bahan Hukum Tersier [Kamus Hukum]" . (str_contains($metodeLower, 'empiris') ? ', serta Data Primer dari wawancara narasumber dan observasi lapangan' : '') . " — WAJIB sajikan Tabel 3.1 Klasifikasi Bahan Hukum).
+3.2 Sumber Bahan Hukum dan Data Penelitian (Bahan Hukum Primer [UUD 1945, UU, PP, Putusan" . ($isAgamaIslam ? ', KHI/KHES, Fatwa DSN-MUI' : '') . "], Bahan Hukum Sekunder [Buku/Jurnal/Doktrin], Bahan Hukum Tersier [Kamus Hukum]" . (str_contains($metodeLower, 'empiris') ? ', serta Data Primer dari wawancara narasumber dan observasi lapangan' : '') . " — WAJIB sajikan Tabel 3.1 Klasifikasi Bahan Hukum).
 3.3 Teknik Pengumpulan Bahan Hukum / Data Lapangan (Studi Kepustakaan & Dokumentasi" . (str_contains($metodeLower, 'empiris') ? ' serta Wawancara Mendalam dengan Narasumber/Aparat' : '') . ").
 3.4 Teknik Analisis Bahan Hukum (Interpretasi Gramatikal, Sistematis, Teleologis, dan Penalaran Deduktif Silogisme Hukum secara deskriptif-preskriptif).
 3.5 Alur Prosedur Penelitian Hukum:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Hukum
+Gambar 3.1 Bagan Alur Prosedur Penelitian Hukum
 ```
-[Mulai]
-↓
 [Identifikasi Isu Hukum pada '{$project->judul}']
 ↓
 [Pengumpulan Bahan Hukum Primer, Sekunder & Tersier]
 ↓
 [Inventarisasi dan Klasifikasi Norma Perundang-Undangan]
 ↓
-[Analisis Yuridis & Sinkronisasi Hukum]
-↓
-[Validasi dan Evaluasi Kesesuaian Norma terhadap Fakta]
+[Analisis Yuridis & Sinkronisasi Hukum Terhadap Fakta Hukum]
 ↓
 [Penyusunan Preskripsi dan Kesimpulan Hukum]
-↓
-[Selesai]
 ```",
+
+            $isHumaniora => "
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN HUMANIORA — {$project->prodi}) secara mendalam (MINIMAL 1600 - 2200 KATA).
+3.1 Jenis dan Pendekatan Penelitian (Kualitatif Deskriptif-Interpretatif / Analisis Teks & Wacana / Metode Sejarah [Heuristik, Kritik Sumber, Interpretasi, Historiografi] sesuai objek '{$project->judul}').
+3.2 Objek Material, Objek Formal, dan Sumber Data (Sumber Primer berupa naskah/karya sastra/tuturan/arsip sejarah & Sumber Sekunder berupa literatur ilmiah; sajikan Tabel 3.1 Klasifikasi Korpus / Sumber Data).
+3.3 Teknik Pengumpulan Data (Teknik Simak & Catat / Studi Arsip & Dokumentasi — DILARANG menggunakan rumus Slovin/angket Likert!).
+3.4 Instrumen Penelitian dan Kartu Data.
+3.5 Teknik Pengabsahan dan Analisis Data (Pembacaan heuristik-hermeneutik / kritik ekstern-intern / analisis struktural-semiotik) beserta Gambar 3.1 Bagan Alur Prosedur Penelitian dalam blok kode vertikal.",
+
+            $isMipaPertanian => "
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN EKSPERIMEN LABORATORIUM / LAPANGAN — {$project->prodi}) secara mendalam (MINIMAL 1700 - 2300 KATA).
+3.1 Waktu, Tempat, dan Desain Eksperimen (Penelitian Eksperimental Murni menggunakan Rancangan Acak Lengkap [RAL] / Rancangan Acak Kelompok [RAK] / Faktorial lengkap dengan jumlah taraf perlakuan dan perhitungan ulangan Rumus Federer: (t − 1)(r − 1) ≥ 15 — DILARANG memakai kuesioner Likert/Slovin!).
+3.2 Alat dan Bahan Penelitian (WAJIB sajikan Tabel 3.1 Alat, Instrumen Laboratorium & Bahan Penelitian beserta spesifikasi/konsentrasinya).
+3.3 Variabel dan Parameter Pengamatan (Variabel Bebas berupa taraf konsentrasi/dosis/perlakuan, Variabel Terikat berupa parameter respons terukur, dan Variabel Terkendali).
+3.4 Prosedur Kerja Penelitian (Uraikan tahapan preparasi sampel/determinasi, pembuatan perlakuan termasuk Kontrol Positif & Kontrol Negatif, prosedur pengujian laboratorium/pengamatan secara berurutan, disertai Gambar 3.1 Bagan Alur Prosedur Eksperimen Penelitian dalam blok kode vertikal).
+3.5 Teknik Analisis Data (Uji Normalitas Shapiro-Wilk, Uji Homogenitas Levene, Analisis Sidik Ragam [One-Way / Two-Way ANOVA] pada α = 0,05, dilanjutkan Uji Lanjut Post-Hoc Tukey HSD / Duncan [DMRT] / BNT).",
 
             $isKualitatif => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KUALITATIF) secara mendalam (MINIMAL 1600 - 2200 KATA).
@@ -4799,54 +6069,42 @@ Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '
 3.4 Sumber Data dan Teknik Pemilihan Informan (Data Primer dari informan kunci/utama & Data Sekunder dari dokumen/arsip; teknik Purposive Sampling / Snowball Sampling).
 3.5 Teknik Pengumpulan Data (Observasi Partisipatif, Wawancara Mendalam [In-Depth Interview], Studi Dokumentasi).
 3.6 Teknik Pemeriksaan Keabsahan Data (Triangulasi Sumber, Triangulasi Teknik, Triangulasi Waktu, dan Ketekunan Pengamatan).
-3.7 Teknik Analisis Data (Model Interaktif Miles, Huberman & Saldana: Pengumpulan Data, Kondensasi Data, Penyajian Data, dan Penarikan Kesimpulan/Verifikasi) beserta Diagram Alur:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Kualitatif
+3.7 Teknik Analisis Data (Model Interaktif Miles, Huberman & Saldana: Pengumpulan Data, Kondensasi Data, Penyajian Data, dan Penarikan Kesimpulan/Verifikasi) beserta Bagan Alur:
+Gambar 3.1 Bagan Alur Prosedur Penelitian Kualitatif
 ```
-[Mulai]
+[Tahap Pra-Lapangan, Perizinan & Penentuan Informan Kunci]
 ↓
-[Pra-Lapangan & Penentuan Informan Kunci]
+[Pengumpulan Data Lapangan (Observasi, Wawancara Mendalam, Dokumentasi)]
 ↓
-[Pengumpulan Data (Observasi, Wawancara Mendalam, Dokumentasi)]
+[Kondensasi Data, Reduksi & Kategorisasi Tema (Coding)]
 ↓
-[Kondensasi Data & Kategorisasi Tema (Coding)]
+[Pemeriksaan Keabsahan Data (Triangulasi Sumber, Teknik & Waktu)]
 ↓
-[Pemeriksaan Keabsahan Data (Triangulasi Sumber & Teknik)]
-↓
-[Validasi Kecukupan dan Kejenuhan Data]
-↓
-[Penyajian Data & Penarikan Kesimpulan]
-↓
-[Selesai]
+[Penyajian Data Naratif-Tematik & Penarikan Kesimpulan]
 ```",
 
             $isKesehatan => "
-TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KESEHATAN / KEPERAWATAN / KLINIS) secara mendalam (MINIMAL 1600 - 2200 KATA).
-3.1 Desain Penelitian (Observasional Analitik Cross-Sectional / Case-Control / Kohort / Quasi-Eksperimental Klinis sesuai judul).
-3.2 Tempat dan Waktu Penelitian.
-3.3 Populasi, Sampel, dan Teknik Sampling (Populasi target & terjangkau, rumus penentuan besar sampel Lemeshow/Slovin, teknik sampling, serta Kriteria Inklusi & Kriteria Eksklusi yang rinci).
-3.4 Variabel Penelitian dan Definisi Operasional (WAJIB sajikan Tabel 3.1 Definisi Operasional Variabel: | Variabel | Definisi Operasional | Alat Ukur | Cara Ukur | Hasil Ukur | Skala |).
-3.5 Instrumen, Etika Penelitian (Informed Consent, Anonymity, Confidentiality, Justice, Ethical Clearance), dan Prosedur Pengumpulan Data:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Klinis
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KESEHATAN / FARMASI KLINIS / KEPERAWATAN / KEDOKTERAN) secara mendalam (MINIMAL 1600 - 2200 KATA).
+3.1 Desain Penelitian (Observasional Analitik Cross-Sectional / Kohort Retrospektif Rekam Medis / Case-Control / Quasi-Eksperimental Klinis yang paling tepat untuk '{$project->judul}' — DILARANG menggunakan wawancara informan kualitatif!).
+3.2 Tempat dan Waktu Penelitian (termasuk tabel jadwal penelitian berisi tanda `✓`).
+3.3 Populasi, Sampel, dan Teknik Sampling (Populasi target & terjangkau, rumus penentuan besar sampel klinis Lemeshow / Dahlan / Slovin sesuai desain, teknik Consecutive / Purposive / Total Sampling, serta Kriteria Inklusi & Kriteria Eksklusi pasien/rekam medis yang rinci).
+3.4 Variabel Penelitian dan Definisi Operasional (WAJIB sajikan Tabel 3.1 Definisi Operasional Variabel: | Variabel | Definisi Operasional | Alat / Sumber Ukur | Cara Ukur | Hasil Ukur / Cut-off | Skala |).
+3.5 Instrumen, Etika Penelitian (Informed Consent / Persetujuan Rekam Medis, Anonymity, Confidentiality, Beneficence, Justice, Ethical Clearance dari Komite Etik Penelitian Kesehatan [KEPK]), dan Prosedur Penelitian:
+Gambar 3.1 Bagan Alur Prosedur Penelitian Klinis
 ```
-[Mulai]
+[Pengurusan Ethical Clearance (KEPK) & Izin Penelitian Rumah Sakit/Puskesmas]
 ↓
-[Pengurusan Ethical Clearance & Izin Lokasi]
+[Penapisan Subjek / Rekam Medis Pasien Sesuai Kriteria Inklusi & Eksklusi]
 ↓
-[Seleksi Responden Berdasarkan Kriteria Inklusi & Eksklusi]
+[Pengumpulan Data Klinis / Laboratorium & Pengukuran Variabel Penelitian]
 ↓
-[Pengumpulan Data Klinis / Kuesioner & Pengukuran Variabel]
+[Pengolahan Data Klinis (Editing, Coding, Scoring, Entry & Cleaning)]
 ↓
-[Pengolahan Data (Editing, Coding, Entry, Cleaning)]
+[Analisis Univariat & Analisis Bivariat/Multivariat Sesuai Skala Data (α = 0,05)]
 ↓
-[Analisis Univariat & Bivariat (Chi-Square / Spearman / Uji-t / Mann-Whitney)]
-↓
-[Evaluasi Signifikansi Klinis (p-value < 0,05 & Odds Ratio)]
-↓
-[Penyusunan Laporan Hasil Penelitian]
-↓
-[Selesai]
+[Interpretasi Klinis & Penyusunan Laporan Penelitian]
 ```
-3.6 Pengolahan dan Teknik Analisis Data (Analisis Univariat berupa distribusi frekuensi & persentase/mean, serta Analisis Bivariat sesuai skala data [Chi-Square/Fisher Exact untuk kategorik, Spearman/Pearson untuk korelasi, atau Independent t-test/Mann-Whitney] dengan batas α = 0,05).",
+3.6 Pengolahan dan Teknik Analisis Data (Analisis Univariat berupa distribusi frekuensi n dan % atau Mean ± SD / Median [IQR], serta Analisis Bivariat/Prediktor sesuai skala data [Chi-Square / Fisher Exact untuk kategorik, Spearman / Pearson untuk korelasi numerik, Independent t-test / Mann-Whitney, atau Kurva ROC-AUC & Regresi Logistik / Odds Ratio bila menilai prediktor klinis] pada tingkat kemaknaan α = 0,05).",
 
             $isTeknikNonIt => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KETEKNIKAN — {$project->prodi}) secara mendalam (MINIMAL 1700 - 2300 KATA).
@@ -4874,6 +6132,30 @@ Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Teknis
 ↓
 [Selesai]
 ```",
+
+            $isItSpk => "
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN SISTEM PENDUKUNG KEPUTUSAN) secara mendalam (MINIMAL 1800 - 2400 KATA).
+3.1 Desain Penelitian & Alur Sistem SPK (WAJIB sajikan Gambar 3.1 Diagram Alur (Flowchart) Sistem Pendukung Keputusan standar ANSI dari [Mulai] -> [Akuisisi Data Alternatif & Kriteria] -> [Penentuan Bobot & Jenis Kriteria Benefit/Cost] -> [Pembentukan Matriks Keputusan X] -> [Normalisasi Matriks Keputusan R] -> [Perhitungan Nilai Preferensi & Perangkingan] -> [Pengujian Akurasi & Validasi Rekomendasi] -> [Selesai]).
+3.2 Waktu, Lokasi, dan Sumber Data Alternatif.
+3.3 Penetapan Kriteria, Sub-Kriteria, dan Bobot Kepentingan (WAJIB sajikan Tabel 3.1 Kriteria dan Bobot Penilaian [Kode, Nama Kriteria, Jenis Benefit/Cost, Bobot] serta Tabel 3.2 Skala Penilaian Sub-Kriteria).
+3.4 Tahapan Perhitungan Matematis Metode SPK (Tuliskan rumus matriks keputusan, normalisasi benefit/cost, dan nilai preferensi akhir dalam Unicode bersih).
+3.5 Metode Pengujian Sistem dan Validasi Hasil Perangkingan.",
+
+            $isItVision => "
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN COMPUTER VISION & DEEP LEARNING) secara mendalam (MINIMAL 1800 - 2500 KATA).
+3.1 Desain Penelitian & Alur Sistem (WAJIB sajikan Gambar 3.1 Diagram Alur (Flowchart) Klasifikasi/Deteksi Citra standar ANSI dari [Mulai] -> [Akuisisi Dataset Citra '{$project->judul}'] -> [Pra-Pemrosesan Citra (Resize, Normalisasi Piksel & Augmentasi)] -> [Pembagian Dataset Train, Validation & Test] -> [Pelatihan Arsitektur Model CNN / YOLO] -> [Evaluasi Kinerja Model pada Data Uji] -> [Penyusunan Laporan Hasil] -> [Selesai]).
+3.2 Sumber dan Komposisi Dataset Citra (Jumlah citra per kelas, resolusi, kondisi pencahayaan/akuisisi; sajikan Tabel 3.1 Distribusi Dataset Citra).
+3.3 Pra-Pemrosesan dan Augmentasi Citra (Resize dimensi input, normalisasi nilai piksel [0,1], rotasi/flip/zoom pada data latih).
+3.4 Arsitektur Model dan Konfigurasi Hyperparameter (Lapisan konvolusi/backbone, fungsi aktivasi, optimizer Adam/SGD, learning rate, batch size, epoch; sajikan Tabel 3.2 Skenario Hyperparameter).
+3.5 Metrik Evaluasi Kinerja (Tabel Confusion Matrix, rumus Akurasi, Presisi, Recall, F1-Score / mAP dalam Unicode bersih).",
+
+            $isItTabular => "
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN DATA MINING & MACHINE LEARNING TABULAR) secara mendalam (MINIMAL 1800 - 2500 KATA).
+3.1 Desain Penelitian & Alur Komputasi (WAJIB sajikan Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Data Mining standar ANSI dari [Mulai] -> [Akuisisi Dataset Tabular '{$project->judul}'] -> [Data Preprocessing (Cleaning, Imputasi, Encoding & Scaling)] -> [Seleksi Fitur & Pembagian Data Train-Test] -> [Pelatihan Model Algoritma] -> [Evaluasi Metrik Kinerja Model] -> [Penyusunan Laporan Hasil] -> [Selesai]).
+3.2 Sumber Dataset dan Deskripsi Atribut/Fitur (WAJIB sajikan Tabel 3.1 Daftar Atribut/Fitur Dataset: Nama Fitur, Tipe Data, Deskripsi, Peran Fitur/Target).
+3.3 Tahapan Pra-Pemrosesan Data Tabular (Penanganan missing value, deteksi outlier, encoding kategorikal, dan normalisasi Min-Max / Z-Score).
+3.4 Pemodelan Algoritma dan Skema Validasi (Rumus matematis algoritma dalam Unicode bersih serta skema Train-Test Split / K-Fold Cross Validation).
+3.5 Metrik Evaluasi Kinerja Model (Rumus evaluasi yang tepat sesuai tugas klasifikasi/regresi/clustering).",
 
             $isInformatika => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KOMPUTASI / INFORMATIKA) secara mendalam (MINIMAL 1800 - 2500 KATA).
@@ -5039,6 +6321,15 @@ Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian
 
         // Bab IV Sesuai Rumpun Ilmu & Metode Penelitian (100% selaras dengan metode pilihan di form Buat Proyek)
         $bab4Prompt = match (true) {
+            $isRnDPendidikan => "
+TUGAS: Tulis Isi BAB IV (HASIL PENGEMBANGAN DAN PEMBAHASAN R&D PENDIDIKAN) (MINIMAL 1800 - 2500 KATA).
+Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.{$paiContextNote}{$olahragaContextNote}
+WAJIB MEMUAT DATA VALIDASI AHLI, PRAKTIKALITAS & EFEKTIVITAS PRODUK:
+4.1 Hasil Tahap Analisis Kebutuhan dan Perancangan Desain Produk (Uraikan temuan analisis kurikulum/kebutuhan siswa dan rancangan spesifikasi produk ajar yang dikembangkan).
+4.2 Hasil Validasi Kelayakan Ahli dan Revisi Produk (WAJIB sajikan TABEL Hasil Validasi Ahli Materi dan TABEL Hasil Validasi Ahli Media/Bahasa per aspek beserta skor persentase/Aiken's V, kategori kevalidan, serta daftar revisi perbaikan produk).
+4.3 Hasil Uji Kepraktisan dan Keefektifan Produk (WAJIB sajikan TABEL Hasil Angket Respon Guru & Siswa [Kepraktisan] serta TABEL Hasil Pretest, Posttest, dan Skor N-Gain [Keefektifan]).
+4.4 Pembahasan Kualitas Produk Pengembangan (Konfrontasikan capaian kevalidan, kepraktisan, dan keefektifan produk dengan teori Bab II dan penelitian R&D terdahulu).",
+
             $isRnD => "
 TUGAS: Tulis Isi BAB IV (HASIL PENGEMBANGAN DAN PEMBAHASAN SISTEM / R&D) (MINIMAL 1800 - 2500 KATA).
 Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
@@ -5047,6 +6338,30 @@ WAJIB MEMUAT TABEL PENGUJIAN SISTEM LENGKAP (DILARANG memuat Confusion Matrix / 
 4.2 Implementasi Sistem dan Antarmuka (Deskripsikan lingkungan implementasi [bahasa/framework/database] serta modul antarmuka utama yang dibangun untuk admin dan pengguna).
 4.3 Hasil Pengujian Sistem (WAJIB sajikan TABEL Pengujian Black-Box Testing [No, Modul/Skenario Uji, Data Masukan, Hasil yang Diharapkan, Hasil Aktual, Status Valid] dan TABEL Evaluasi Usability / UAT atau System Usability Scale [SUS] beserta skor akhir dan kategori penilaiannya).
 4.4 Pembahasan Kelebihan, Efektivitas, dan Keterbatasan Sistem (Konfrontasikan hasil pengujian terhadap rumusan masalah dan penelitian sistem terdahulu).",
+
+            $isItSpk => "
+TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN SISTEM PENDUKUNG KEPUTUSAN) (MINIMAL 1800 - 2500 KATA).
+WAJIB MEMUAT PERHITUNGAN MATRIKS SPK STEP-BY-STEP YANG AKURAT 100%:
+4.1 Deskripsi Data Alternatif dan Pembobotan Kriteria (Sajikan TABEL Data Penilaian Awal Alternatif terhadap seluruh Kriteria).
+4.2 Perhitungan Matematis Metode SPK (Sajikan TABEL Matriks Keputusan X, TABEL Matriks Ternormalisasi R [verifikasi ulang pembagi max untuk Benefit & pembilang min untuk Cost!], dan TABEL Perhitungan Nilai Preferensi V beserta Perangkingan Alternatif Terbaik).
+4.3 Pengujian Validitas Perangkingan dan Pengujian Fungsional Sistem.
+4.4 Pembahasan Hasil Rekomendasi Keputusan.",
+
+            $isItVision => "
+TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN COMPUTER VISION) (MINIMAL 1800 - 2500 KATA).
+WAJIB MEMUAT DATA EKSPERIMEN CITRA & VERIFIKASI CONFUSION MATRIX AKURAT 100%:
+4.1 Deskripsi Dataset Citra dan Hasil Pra-Pemrosesan / Augmentasi (Sajikan TABEL distribusi jumlah citra Train, Validation, dan Test per kelas).
+4.2 Hasil Pelatihan Model (Uraikan perkembangan training/validation accuracy & loss antar-skenario hyperparameter dalam TABEL Perbandingan Skenario Pelatihan).
+4.3 Evaluasi Kinerja pada Data Uji (Sajikan TABEL Confusion Matrix [Aktual pada baris, Prediksi pada kolom] dan TABEL Akurasi, Presisi, Recall, F1-Score / mAP per kelas; pastikan TP, FP dari kolom prediksi, dan FN dari baris aktual dihitung 100% akurat!).
+4.4 Pembahasan Kritis, Analisis Kesalahan Prediksi Citra, dan Perbandingan Penelitian Terdahulu.",
+
+            $isItTabular => "
+TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN DATA MINING / MACHINE LEARNING TABULAR) (MINIMAL 1800 - 2500 KATA).
+WAJIB MEMUAT TABEL EVALUASI EMPIRIS AKURAT 100%:
+4.1 Deskripsi Statistik Dataset dan Hasil Pra-Pemrosesan Data Tabular (Sajikan TABEL ringkasan atribut numerik/kategorikal sebelum & sesudah cleaning, imputasi, dan normalisasi).
+4.2 Hasil Pemodelan Algoritma dan Pengujian Skenario.
+4.3 Evaluasi Kinerja Model (Sajikan TABEL hasil metrik evaluasi lengkap [Confusion Matrix/F1 untuk klasifikasi, RMSE/MAE/MAPE/R² untuk prediksi, atau Silhouette/DBI untuk clustering] dengan verifikasi aritmetika 100% konsisten!).
+4.4 Pembahasan Kritis Faktor/Fitur Dominan dan Perbandingan terhadap Penelitian Terdahulu.",
 
             $isInformatika => "
 TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN KOMPUTASI / INFORMATIKA).
@@ -5090,6 +6405,21 @@ WAJIB BERBASIS ANALISIS NORMA HUKUM & FAKTA (DILARANG memakai uji statistik SPSS
 4.1 Gambaran Umum Objek, Fakta Hukum, dan Inventarisasi Norma (" . (str_contains($metodeLower, 'empiris') ? 'Paparkan kondisi lokasi, hasil wawancara narasumber/penegak hukum, dan fakta implementasi di lapangan beserta TABEL ringkasan data lapangan & regulasi' : 'Inventarisasi norma hukum positif, pasal-pasal terkait, dan putusan/kasus yang relevan dalam TABEL matriks peraturan perundang-undangan') . ").
 4.2 Analisis Yuridis dan Sinkronisasi Peraturan terhadap Rumusan Masalah Pertama (Bedah kesesuaian das Sollen dan das Sein menggunakan asas hukum, doktrin ahli, dan pasal yang berlaku).
 4.3 Pembahasan Kendala, Efektivitas, dan Konstruksi Solusi Hukum (Menjawab rumusan masalah berikutnya dengan preskripsi hukum yang tegas dan argumentatif).",
+
+            $isHumaniora => "
+TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN HUMANIORA — {$project->prodi}) (MINIMAL 1800 - 2400 KATA).
+WAJIB BERBASIS KUTIPAN DATA KORPUS / ARSIP PRIMER (DILARANG memakai uji statistik SPSS!):
+4.1 Deskripsi Objek Kajian / Konteks Sosio-Historis Korpus Penelitian.
+4.2 Analisis Data dan Temuan Utama Berdasarkan Rumusan Masalah (Sajikan kutipan data primer/naskah/arsip disertai TABEL Matriks Klasifikasi Data/Korpus dan interpretasi mendalam).
+4.3 Pembahasan Kritis dan Implikasi Keilmuan Humaniora.",
+
+            $isMipaPertanian => "
+TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN EKSPERIMEN — {$project->prodi}) (MINIMAL 1800 - 2500 KATA).
+WAJIB MEMUAT DATA PENGAMATAN ULANGAN, ANOVA & UJI LANJUT POST-HOC:
+4.1 Hasil Preparasi Sampel / Determinasi dan Pengamatan Parameter Utama (WAJIB sajikan TABEL Hasil Pengukuran setiap Taraf Perlakuan & Ulangan beserta Rata-rata ± Standar Deviasi, termasuk Kontrol Positif dan Kontrol Negatif).
+4.2 Hasil Uji Prasyarat dan Analisis Sidik Ragam (ANOVA) (Sajikan TABEL Uji Normalitas Shapiro-Wilk & Homogenitas Levene, diikuti TABEL Ringkasan ANOVA [Sumber Keragaman, db, JK, KT, F-hitung, Sig./p-value]).
+4.3 Hasil Uji Lanjut Post-Hoc (Sajikan TABEL Uji Lanjut Duncan/Tukey HSD/BNT lengkap dengan notasi superskrip huruf berbeda antar-perlakuan yang berbeda nyata).
+4.4 Pembahasan Mekanisme Ilmiah (Jelaskan mekanisme kimia/biologis/fisik mengapa konsentrasi/perlakuan optimal menghasilkan respons tersebut, konfrontasikan dengan standar Farmakope/SNI & jurnal Bab II).",
 
             $isKualitatif => "
 TUGAS: Tulis Isi BAB IV (HASIL PENELITIAN DAN PEMBAHASAN KUALITATIF) (MINIMAL 1800 - 2500 KATA).
@@ -5177,7 +6507,7 @@ WAJIB MEMUAT TABEL DATA DAN ANALISIS EMPIRIS LENGKAP:
         $bab5Prompt = "
 TUGAS: Tulis Isi BAB V (PENUTUP) beserta DAFTAR PUSTAKA LENGKAP & OTOMATIS (STANDAR {$gayaSitasi}).
 Sub-bab:
-5.1 Kesimpulan ({$rmCountRule} WAJIB MENYEBUTKAN LANGSUNG ANGKA METRIK RIIL DARI BAB IV secara eksplisit di dalam teks kesimpulan — seperti persentase akurasi, precision, recall, F1-score per kelas, jumlah term sebelum/sesudah stemming, persentase reduksi kosakata, hasil pengujian Black-Box/SUS, selisih uji ablasi, rentang variasi, nilai R²/t-hitung/Sig./p-value, atau ketuntasan Siklus I/II — DILARANG KERAS menghindar dengan menulis 'dilaporkan secara terperinci pada Bab IV' tanpa mencantumkan angkanya, DAN DILARANG KERAS MENGARANG ATAU MENGUBAH 1 DIGIT PUN ANGKA DARI BAB III DAN BAB IV! Periksa ulang setiap angka yang Anda tulis terhadap PETA BENANG MERAH & HASIL PENELITIAN BAB IV di atas sebelum menyimpulkan!).
+5.1 Kesimpulan ({$rmCountRule} WAJIB MENYEBUTKAN LANGSUNG ANGKA METRIK RIIL DARI BAB IV secara eksplisit di dalam teks kesimpulan — seperti persentase akurasi, precision, recall, F1-score per kelas, jumlah term sebelum/sesudah stemming, persentase reduksi kosakata, hasil pengujian Black-Box/SUS, selisih uji ablasi, rentang variasi, nilai R²/t-hitung/Sig./p-value, atau ketuntasan Siklus I/II — DILARANG KERAS menghindar dengan menulis 'dilaporkan secara terperinci pada Bab IV' tanpa mencantumkan angkanya, DAN DILARANG KERAS MENGARANG ATAU MENGUBAH 1 DIGIT PUN ANGKA DARI BAB III DAN BAB IV! **ATURAN ANTI-BENTROK METODE BAB V**: Kesimpulan HANYA BOLEH menyimpulkan pengujian yang BENAR-BENAR ADA di Bab IV — DILARANG KERAS menulis angka regresi linier, R², F-hitung, t-hitung, uji asumsi klasik, atau jumlah responden kuesioner apabila Bab IV menguji klasifikasi algoritma/komputasi/R&D/klinis/kualitatif!).
 5.2 Saran (Uraikan saran operasional dan saran teknis bagi penelitian lanjutan).
 
 Setelah sub-bab 5.2 selesai, buat baris baru bertuliskan persis:
@@ -5194,58 +6524,72 @@ ATURAN MUTLAK SITASI & DAFTAR PUSTAKA (GAYA {$styleGuideBab['label']} — DILARA
 5. Konsistensi 100%: Setiap rujukan yang disitasi dalam teks Bab I sampai Bab IV WAJIB ADA di dalam daftar pustaka ini dengan gaya {$gayaSitasi}.
 6. Tanpa kalimat pengantar AI, langsung baris referensi pertama sesuai urutan {$styleGuideBab['label']}.";
 
-        $customStructureNote = !empty($meta['struktur_kustom'])
-            ? "PERHATIAN PENTING: MAHASISWA MEMILIKI STRUKTUR SUB-BAB KUSTOM DARI KAMPUSNYA (LIHAT DI ATAS). AI WAJIB MENGIKUTI STRUKTUR KUSTOM TERSEBUT SECARA PERSIS, BUKAN STRUKTUR STANDAR DEFAULT!\n"
-            : (!empty($meta['pedoman_text'])
-                ? "PERHATIAN PENTING (PEDOMAN KAMPUS AKTIF): Mahasiswa mengunggah Pedoman Penulisan Kampus di atas. Jika pedoman kampus tersebut menetapkan urutan sub-bab, penomoran (mis. A/B/C atau 1.1/1.2), gaya bahasa, atau sistematika khusus untuk bab ini, WAJIB patuhi pedoman kampus tersebut sebagai prioritas tertinggi di atas struktur default!\n"
-                : "");
+        $customChapterSlice = !empty($meta['struktur_kustom'])
+            ? $this->extractCustomStructureForChapter((string) $meta['struktur_kustom'], (string) $bab)
+            : '';
+        $customStructureNote = $customChapterSlice !== ''
+            ? "\n=== OVERRIDE STRUKTUR SUB-BAB KUSTOM BAB INI (PRIORITAS MUTLAK #1) ===\nMahasiswa menetapkan susunan sub-bab khusus untuk bab ini:\n{$customChapterSlice}\nWAJIB IKUTI URUTAN DAN JUDUL SUB-BAB KUSTOM DI ATAS SECARA PERSIS (GANTIKAN URUTAN PENOMORAN SUB-BAB DEFAULT DENGAN DAFTAR SUB-BAB KUSTOM DI ATAS), namun tetap pertahankan kedalaman teori, tabel akademik, dan diagram yang diminta!\n"
+            : (!empty($meta['struktur_kustom'])
+                ? "PERHATIAN PENTING: MAHASISWA MEMILIKI STRUKTUR SUB-BAB KUSTOM DARI KAMPUSNYA (LIHAT DI ATAS). AI WAJIB MENGIKUTI STRUKTUR KUSTOM TERSEBUT SECARA PERSIS, BUKAN STRUKTUR STANDAR DEFAULT!\n"
+                : (!empty($meta['pedoman_text'])
+                    ? "PERHATIAN PENTING (PEDOMAN KAMPUS AKTIF): Mahasiswa mengunggah Pedoman Penulisan Kampus di atas. Jika pedoman kampus tersebut menetapkan urutan sub-bab, penomoran (mis. A/B/C atau 1.1/1.2), gaya bahasa, atau sistematika khusus untuk bab ini, WAJIB patuhi pedoman kampus tersebut sebagai prioritas tertinggi di atas struktur default!\n"
+                    : ""));
 
-        $sistematikaScope = $isProposal ? 'Bab I hingga Bab III (Proposal Skripsi)' : 'Bab I hingga Bab V (Skripsi Lengkap)';
+        $sistematikaScope = $isProposal
+            ? 'TIGA BAB saja yaitu Bab I Pendahuluan, Bab II Tinjauan Pustaka, dan Bab III Metodologi Penelitian (KARENA DOKUMEN INI ADALAH PROPOSAL SKRIPSI — DILARANG KERAS menulis "lima bab" atau menyebut Bab IV dan Bab V di dalam Sistematika Penulisan Proposal!)'
+            : 'LIMA BAB yaitu Bab I Pendahuluan, Bab II Tinjauan Pustaka, Bab III Metodologi Penelitian, Bab IV Hasil Penelitian dan Pembahasan, serta Bab V Penutup';
         return match ($bab) {
-            'bab1' => $master . "\n{$tahapKaryaPrompt}\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n" . "
+            'bab1' => $master . "\n{$alphaNumberingNote}\n{$tahapKaryaPrompt}\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n" . "
 TUGAS UTAMA: Tuliskan NASKAH LENGKAP BAB I (PENDAHULUAN) dari awal sampai akhir secara TAJAM, PADAT, DAN PROPORSIONAL sesuai STANDAR SKRIPSI S1 PERGURUAN TINGGI INDONESIA (target ideal 1.250 - 1.650 KATA / ±5-7 halaman A4 agar fokus dan tidak bertele-tele).
-{$customStructureNote}" . (empty($meta['struktur_kustom']) ? "WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN TANPA MELEWATKAN SATU PUN:
+{$customStructureNote}" . (empty($meta['struktur_kustom']) ? "WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN TANPA MELEWATKAN SATU PUN (JAGA HIRARKI PENOMORAN 1.1..1.8 SECARA KONSISTEN — JANGAN MELOMPAT NOMOR ATAU MERATAKAN SUB-POIN 1.6.1 MENJADI 1.7!):
 1.1 Latar Belakang Masalah (WAJIB ditulis TAJAM, PADAT, DAN PROPORSIONAL sebanyak **TEPAT 5-6 PARAGRAF** — ±1,5 sampai 2 halaman A4, masing-masing 5-6 kalimat / ±75-105 kata, BUKAN 9-10 paragraf yang kepanjangan! — mengikuti alur PIRAMIDA TERBALIK standar skripsi S1 Indonesia):
 - Paragraf 1 (Konteks Makro & Landasan Normatif — 5-6 kalimat, WAJIB minimal 1 sitasi ilmiah): Mulai dengan konteks makro/regulasi terkait topik '{$project->judul}' disertai minimal 1 sitasi in-text gaya {$gayaSitasi} dari literatur ilmiah terverifikasi.
-- Paragraf 2 (Fenomena Empiris & Data Nyata — 5-6 kalimat): Sajikan skala fenomena dan bukti empiris/data otoritas resmi (BPS, Kemendikbudristek, APJII, We Are Social/DataReportal, atau data lapangan mahasiswa) yang menegaskan besarnya persoalan.
+- Paragraf 2 (Fenomena Empiris & Data Nyata — 5-6 kalimat): Sajikan skala fenomena dan bukti empiris/data otoritas resmi (BPS, Kemendikbudristek, Kemenkes, WHO, APJII, atau data lapangan mahasiswa) yang menegaskan besarnya persoalan.
 - Paragraf 3 (Permasalahan Spesifik di Objek Penelitian — 5-6 kalimat): Uraikan kendala teknis/operasional spesifik yang terjadi pada objek penelitian beserta rujukan penelitian terdahulu (tahun {$tahunMin}-2026).
 - Paragraf 4 (Kesenjangan Riset / Research Gap — 5-6 kalimat): Konfrontasikan temuan penelitian terdahulu (tahun {$tahunMin}-2026) untuk menunjukkan celah metodologis/empiris yang belum terjawab secara tuntas.
 - Paragraf 5-6 (Urgensi Solusi, Kebaruan & Alasan Pemilihan Judul — masing-masing 5-6 kalimat): Tegaskan kebaruan (novelty), alasan pemilihan pendekatan/metode penelitian ini, serta urgensi praktis mengapa penelitian ini harus diselesaikan sekarang.
 1.2 Identifikasi Masalah (Tuliskan 4-5 butir permasalahan konkret yang diturunkan langsung dari Latar Belakang dalam format poin bernomor 1., 2., 3., dst.).
 1.3 Batasan Masalah (Uraikan batasan ruang lingkup penelitian secara ringkas dan tegas dalam 3-4 poin: variabel/objek, sampel/data, periode waktu, dan metode).
 1.4 Rumusan Masalah (Tuliskan 3-4 butir pertanyaan penelitian ilmiah yang spesifik, terukur, dan selaras langsung dengan tujuan).
-1.5 Tujuan Penelitian (Tuliskan Tujuan Umum dan Tujuan Khusus bernomor yang menjawab 1-ke-1 setiap butir Rumusan Masalah).
-1.6 Manfaat Penelitian (Uraikan secara ringkas dan bernas ke dalam: 1.6.1 Manfaat Teoretis dan 1.6.2 Manfaat Praktis).
+1.5 Tujuan Penelitian (Tuliskan pengantar Tujuan Umum diikuti butir Tujuan Khusus bernomor 1., 2., 3. yang menjawab 1-ke-1 setiap butir Rumusan Masalah).
+1.6 Manfaat Penelitian (Uraikan secara ringkas dan bernas ke dalam anak sub-bab 3 digit: 1.6.1 Manfaat Teoretis dan 1.6.2 Manfaat Praktis).
 1.7 Keaslian Penelitian (Uraikan secara ringkas 1-2 paragraf pembeda riset ini dari 3-4 studi terdahulu terbaru tanpa pernah menyebut istilah 'bank referensi proyek ini').
 1.8 Sistematika Penulisan (Uraikan ringkasan isi {$sistematikaScope} secara padat dan terstruktur).\n" : "") . "
 " . (!empty($meta['data_awal']) ? "WAJIB: Masukkan data awal penelitian mahasiswa ('{$meta['data_awal']}') secara eksplisit ke dalam Latar Belakang Masalah (1.1) sebagai bukti fenomena nyata!\n" : "") . "
 INSTRUKSI MUTLAK:
 - Seluruh sub-bab HARUS ditulis lengkap tuntas dalam satu kali respons ini tanpa mengulang-ulang kalimat yang sama.
-- Jaga agar 1.1 Latar Belakang Masalah tepat 5-6 paragraf padat (±1,5-2 halaman) dan total Bab I proporsional (1.250-1.650 kata).
+- Jaga agar 1.1 Latar Belakang Masalah tepat 5-6 paragraf padat (±1,5-2 halaman) dengan minimal 6–8 sitasi unik, dan total Bab I proporsional (1.250-1.650 kata).
+- KONSISTENSI METODE BAB I: Seluruh butir Rumusan Masalah (1.4), Tujuan (1.5), dan Sistematika Penulisan (1.8) WAJIB 100% sesuai metode aktual '{$effectiveMetode}' — DILARANG KERAS menyelipkan kata 'uji asumsi klasik', 'regresi linier berganda', atau 'responden kuesioner' jika topik adalah Klasifikasi Algoritma / Machine Learning / R&D Sistem / Eksperimen Lab / Yuridis!
 - DILARANG KERAS menulis bagian 'Daftar Pustaka' / 'Referensi' di dalam Bab I; Daftar Pustaka dibuat terpisah oleh sistem.
-- Langsung mulai dari sub-bab pertama (1.1 Latar Belakang Masalah) tanpa judul 'BAB I' dan tanpa kata pengantar AI.",
+- Langsung mulai dari sub-bab pertama (" . ($isAlphaNumbering ? 'A. Latar Belakang Masalah' : '1.1 Latar Belakang Masalah') . ") tanpa judul 'BAB I' dan tanpa kata pengantar AI.",
 
-            'bab2' => $master . "\n{$tahapKaryaPrompt}\n$context\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$bab2Prompt}\n
+            'bab2' => $master . "\n{$alphaNumberingNote}\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$bab2Prompt}\n
 {$customStructureNote}
 INSTRUKSI MUTLAK:
 - Seluruh sub-bab, TABEL PENELITIAN TERDAHULU, dan DIAGRAM KERANGKA BERPIKIR HARUS ditulis lengkap tuntas tanpa terpotong.
-- Tahun terbit semua penelitian terdahulu WAJIB antara {$tahunMin}-2026.
+- Di dalam kotak Gambar 2.1, tulis setiap kotak dalam SATU BARIS `[Isi Kotak Lengkap]` yang dipisahkan panah `↓`, dan WAJIB tuliskan nama variabel/konsep spesifik sesuai judul '{$project->judul}' (JANGAN memecah satu kotak menjadi 2 baris tanpa kurung siku, dan JANGAN menyisakan teks generik seperti '[Variabel Independen]').
+- WAJIB SITASI DI SETIAP SUB-BAB 2.1.x: Pastikan setiap sub-bab teori (`2.1.1`, `2.1.2`, `2.1.3`, `2.1.4`, dst.) masing-masing memuat minimal 2–3 sitasi ilmiah nyata (total >= 12–16 sitasi unik di Bab II). DILARANG ada sub-bab teori tanpa sitasi!
+- Tahun terbit semua jurnal penelitian terdahulu pada sub-bab 2.2 & Tabel 2.1 WAJIB antara {$tahunMin}-2026.
 - DILARANG KERAS menulis bagian 'Daftar Pustaka' / 'Referensi' di dalam Bab II; Daftar Pustaka dibuat terpisah oleh sistem.
 - Langsung mulai dari sub-bab pertama tanpa kata pengantar AI.",
 
-            'bab3' => $master . "\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$bab3Prompt}\n
+            'bab3' => $master . "\n{$alphaNumberingNote}\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$singleDesignLockRule}\n{$bab3Prompt}\n
 {$customStructureNote}
 INSTRUKSI MUTLAK:
-- Tulis seluruh sub-bab secara tuntas, wajib sertakan DIAGRAM ALUR (FLOWCHART) dalam blok kode vertikal `[Tahap]` dipisahkan panah `↓`, serta tabel operasional/instrumen yang rapi.
+- Tulis seluruh sub-bab secara tuntas, wajib sertakan BAGAN ALUR PENELITIAN dalam blok kode vertikal `[Tahap]` dipisahkan panah `↓`, serta tabel operasional/instrumen yang rapi.
+- WAJIB SITASI METODOLOGIS BAB III: Setiap sub-bab Bab III WAJIB mencantumkan minimal 1–2 sitasi rujukan metodologi/algoritma/uji statistik nyata (total minimal 6–8 sitasi di Bab III).
+- VERIFIKASI ARITMETIKA: Jika menuliskan persentase perubahan/reduksi (misal dari A menjadi B), pastikan rumus `(A - B) / A × 100%` dihitung 100% tepat tanpa salah desimal!
 - DILARANG KERAS menulis bagian 'Daftar Pustaka' atau 'Referensi' di akhir Bab III (meskipun untuk Proposal Skripsi); Daftar Pustaka dicetak otomatis di halaman terpisah oleh sistem.",
 
-            'bab4' => $master . "\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$bab4Prompt}\n
+            'bab4' => $master . "\n{$alphaNumberingNote}\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$bab4Prompt}\n
 {$customStructureNote}
 INSTRUKSI MUTLAK:
-- WAJIB menyajikan TABEL pengolahan data empiris lengkap dengan nomor judul (Tabel 4.1, Tabel 4.2, dst.) beserta perhitungan rumus Unicode bersih dan pembahasan kritis mendalam.
+- WAJIB menyajikan TABEL pengolahan data empiris lengkap dengan nomor judul pada baris tersendiri di atas tabel (`Tabel 4.1 ...`, `Tabel 4.2 ...`) beserta perhitungan rumus Unicode bersih dan pembahasan kritis mendalam yang mendialogkan temuan Bab IV terhadap minimal 6–8 sitasi teori & penelitian terdahulu Bab II.
+- ATURAN ANTI-DUPLIKASI TABEL BAB III -> BAB IV: DILARANG KERAS menyalin ulang tabel rancangan/skenario/definisi operasional dari Bab III secara identik ke Bab IV! Seluruh tabel di Bab IV WAJIB berisi data hasil aktual eksperimen/pengukuran/pengujian nyata.
+- VERIFIKASI ARITMETIKA MUTLAK: Periksa ulang seluruh penjumlahan baris/kolom tabel, rata-rata, persentase `(bagian / total × 100%)`, dan rumus statistik/metrik agar 100% konsisten dengan narasi dan Bab III!
 - DILARANG KERAS menulis bagian 'Daftar Pustaka' / 'Referensi' di dalam Bab IV.",
 
-            'bab5' => $master . "\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$bab5Prompt}",
+            'bab5' => $master . "\n{$alphaNumberingNote}\n{$tahapKaryaPrompt}\n$context\n{$dataAwalPrompt}\n{$strukturKustomPrompt}\n{$referensiKhususPrompt}\n{$dataRiilPrompt}\n{$customStructureNote}\n{$bab5Prompt}",
 
             default => $master
         };
@@ -5262,6 +6606,8 @@ INSTRUKSI MUTLAK:
         $text = preg_replace('/\*\*(.*?)\*\*/', '$1', $text);
         $text = preg_replace('/###\s*(.*?)\n/', "$1\n", $text);
         $text = preg_replace('/##\s*(.*?)\n/', "$1\n", $text);
+        // Bersihkan komentar pengantar/meta AI yang bocor saat generate atau revisi
+        $text = preg_replace('/^\s*(?:Berikut\s+(?:adalah\s+)?(?:hasil\s+)?(?:revisi|naskah|perbaikan)|Tentu,?\s+berikut|Karena\s+sub-?bab\s+ini\s+masih\s+berupa\s+judul[^\n]*|Catatan\s+Editor\s*:|Penjelasan\s+Perubahan\s*:)[^\n]*\n+/imu', '', $text);
         return trim($text);
     }
 
@@ -5356,65 +6702,65 @@ INSTRUKSI MUTLAK:
             $gayaSitasiCh = $sitasiMeta['gaya'] ?? 'APA 7th';
 
             if ($chapter === 'bab5') {
+                $allCitedForDp = $this->extractInTextCitations(
+                    self::safeStripHtmlTags((string) $project->bab1_content . ' ' . (string) $project->bab2_content . ' ' . (string) $project->bab3_content . ' ' . (string) $project->bab4_content)
+                );
                 if (str_contains($cleanContent, '===DAFTAR PUSTAKA===')) {
                     $parts = explode('===DAFTAR PUSTAKA===', $cleanContent, 2);
                     $project->bab5_content = $this->enforceChapterQualityAutomatically(trim($parts[0]), 'bab5', $project);
-                    $cleanDp = $this->cleanDaftarPustaka(trim($parts[1] ?? ''), $tahunMinCh, $gayaSitasiCh);
+                    $cleanDp = $this->cleanDaftarPustaka(trim($parts[1] ?? ''), $tahunMinCh, $gayaSitasiCh, $allCitedForDp);
                     if (!empty($cleanDp)) {
                         $project->daftar_pustaka = $cleanDp;
                     }
                 } elseif (preg_match('/\n\s*(?:===+\s*)?DAFTAR\s+PUSTAKA\s*(?:===+)?\s*\n/i', $cleanContent)) {
                     $parts = preg_split('/\n\s*(?:===+\s*)?DAFTAR\s+PUSTAKA\s*(?:===+)?\s*\n/i', $cleanContent, 2);
                     $project->bab5_content = $this->enforceChapterQualityAutomatically(trim($parts[0]), 'bab5', $project);
-                    $cleanDp = $this->cleanDaftarPustaka(trim($parts[1] ?? ''), $tahunMinCh, $gayaSitasiCh);
+                    $cleanDp = $this->cleanDaftarPustaka(trim($parts[1] ?? ''), $tahunMinCh, $gayaSitasiCh, $allCitedForDp);
                     if (!empty($cleanDp)) {
                         $project->daftar_pustaka = $cleanDp;
                     }
                 } else {
                     $project->bab5_content = $this->enforceChapterQualityAutomatically($cleanContent, 'bab5', $project);
                 }
+                // Pastikan Daftar Pustaka Skripsi Lengkap memuat SELURUH sitasi Bab I–V (bukan hanya penggalan akhir Bab V!)
+                $existingDpCount = count(array_filter(explode("\n", trim((string) $project->daftar_pustaka)), fn ($l) => mb_strlen(trim($l)) >= 15));
+                if ($existingDpCount < 15) {
+                    $compiledFullDp = $this->compileCompleteProjectDaftarPustaka($project, $model);
+                    if ($compiledFullDp !== '') {
+                        $project->daftar_pustaka = $compiledFullDp;
+                    }
+                }
             } else {
                 $cleanContent = $this->enforceChapterQualityAutomatically($cleanContent, $chapter, $project);
                 $project->{$chapter . '_content'} = $cleanContent;
-                // Ekstrak sitasi otomatis ke daftar pustaka sementara saat Bab III selesai (Proposal) atau jika daftar pustaka masih kosong
-                if ((empty($project->daftar_pustaka) && in_array($chapter, ['bab1', 'bab2', 'bab3'])) || $chapter === 'bab3') {
-                    try {
-                        $allText = strip_tags($project->bab1_content . ' ' . $project->bab2_content . ' ' . $project->bab3_content);
-                        if (strlen($allText) > 500) {
-                            $citationsList = $this->extractInTextCitations($allText);
-                            [$verifiedMatched, $unmatchedCits] = $this->buildVerifiedMatchedDaftarPustaka($project, $citationsList, $gayaSitasiCh);
-                            $verifiedBlock = !empty($verifiedMatched)
-                                ? "ENTRI TERVERIFIKASI DENGAN DOI ASLI (WAJIB DISERTAKAN PERSIS TANPA MENGUBAH PENULIS/TAHUN/DOI):\n- " . implode("\n- ", $verifiedMatched) . "\n"
-                                : "";
-                            $citBlock = !empty($unmatchedCits)
-                                ? "SITASI TAMBAHAN DALAM NASKAH YANG PERLU DILENGKAPI BIBLIOGRAFINYA:\n- " . implode("\n- ", $unmatchedCits) . "\n"
-                                : (!empty($citationsList) ? "DAFTAR SITASI ASLI YANG MUNCUL DI NASKAH:\n- " . implode("\n- ", $citationsList) . "\n" : "");
-                            $styleGuideDpCh = $this->buildCitationStyleGuide((string) $gayaSitasiCh);
-                            $dpPrompt = "Tulis DAFTAR PUSTAKA gaya {$gayaSitasiCh} berdasarkan sitasi yang dikutip pada naskah proposal/skripsi berjudul '{$project->judul}' (Prodi: {$project->prodi}).\n" .
-                                $verifiedBlock .
-                                $citBlock .
-                                (!empty($meta['referensi_khusus']) ? "REFERENSI WAJIB UNGGAHAN MAHASISWA (WAJIB MASUK):\n" . Str::limit($meta['referensi_khusus'], 2500) . "\n" : "") .
-                                "Tahun penerbitan WAJIB minimal tahun {$tahunMinCh} dan maksimal 2026 (DILARANG di bawah {$tahunMinCh}).\n" .
-                                "ATURAN KETAT GAYA {$styleGuideDpCh['label']}:\n" .
-                                "1. {$styleGuideDpCh['bib_rule']}\n" .
-                                "   Contoh format WAJIB: {$styleGuideDpCh['bib_example']}\n" .
-                                "2. LANGSUNG tuliskan baris referensi pertama ({$styleGuideDpCh['sort_instruction']}) TANPA kalimat pembuka/pengantar.\n" .
-                                "3. WAJIB menyertakan seluruh ENTRI TERVERIFIKASI di atas secara utuh tanpa mengubah DOI-nya.\n" .
-                                "4. DILARANG mengarang DOI palsu untuk sitasi yang tidak memiliki DOI.\n" .
-                                "5. Tanpa tanda bintang markdown (*).\n\nNASKAH:\n" . Str::limit($allText, 5500);
-                            $dpRaw = $this->ai->generateText($dpPrompt, $model);
-                            $cleanedDp = $this->cleanDaftarPustaka($dpRaw, $tahunMinCh, $gayaSitasiCh);
-                            if (!empty($cleanedDp)) {
-                                $project->daftar_pustaka = $cleanedDp;
-                            }
-                        }
-                    } catch (Throwable $e) {
+                // Kompilasi penuh Daftar Pustaka dari seluruh Bab I–III saat Proposal selesai (Bab III) atau saat Daftar Pustaka masih kosong/terlalu sedikit
+                $curDpLines = count(array_filter(explode("\n", trim((string) $project->daftar_pustaka)), fn ($l) => mb_strlen(trim($l)) >= 15));
+                if ($chapter === 'bab3' || ($chapter === 'bab2' && $curDpLines < 8) || ($curDpLines === 0 && in_array($chapter, ['bab1', 'bab2', 'bab3'], true))) {
+                    $compiledDp = $this->compileCompleteProjectDaftarPustaka($project, $model);
+                    if ($compiledDp !== '') {
+                        $project->daftar_pustaka = $compiledDp;
                     }
                 }
             }
 
             // Sinkronisasi otomatis 1-to-1 entri jurnal terverifikasi (DOI asli) ke Daftar Pustaka setiap kali bab selesai disusun
             $this->syncVerifiedDaftarPustakaAutomatically($project, $gayaSitasiCh, $tahunMinCh);
+
+            // Reload citation_validation terbaru dari DB sebelum save agar editan identitas/logo/margin mahasiswa selama AI bekerja tidak tertimpa!
+            $latestRawMeta = Project::where('id', $project->id)->value('citation_validation');
+            if (is_string($latestRawMeta) && $latestRawMeta !== '') {
+                $latestDecoded = json_decode($latestRawMeta, true);
+                if (is_array($latestDecoded)) {
+                    if (!empty($dataRiil) && is_array($dataRiil)) {
+                        $latestDecoded['data_riil'] = $dataRiil;
+                    }
+                    if (!empty($meta['verified_refs'])) {
+                        $latestDecoded['verified_refs'] = $meta['verified_refs'];
+                        $latestDecoded['verified_refs_sig'] = $meta['verified_refs_sig'] ?? '';
+                    }
+                    $project->citation_validation = json_encode($latestDecoded, JSON_UNESCAPED_UNICODE);
+                }
+            }
 
             $project->save();
 
@@ -5795,9 +7141,23 @@ INSTRUKSI MUTLAK:
             ? "\nISI DOKUMEN REVISI / CORETAN DOSEN YANG DIUNGGAH:\n\"\"\"\n" . Str::limit($docExtract, 6000) . "\n\"\"\"\n"
             : '';
 
+        $revMeta = $this->getProjectMeta($project);
+        $revSitasi = $revMeta['sitasi'] ?? [];
+        $revGaya = (string) ($revSitasi['gaya'] ?? 'APA 7th');
+        $revBahasa = (string) ($revSitasi['bahasa'] ?? 'Indonesia');
+        $revTahunMin = (string) ($revSitasi['tahun_min'] ?? '2023');
+        $revFormatNomor = (string) ($revMeta['format_nomor'] ?? '1.1');
+        $revProjectRules = "\nPENGATURAN PROYEK AKTIF (WAJIB DIPERTAHANKAN): Gaya Sitasi: {$revGaya} | Bahasa Penulisan: {$revBahasa} | Tahun Referensi Min: {$revTahunMin} | Format Penomoran Sub-Bab: {$revFormatNomor}.\n";
+        if (!empty($revMeta['pedoman_text'])) {
+            $revProjectRules .= "PEDOMAN KAMPUS AKTIF:\n\"\"\"\n" . Str::limit((string) $revMeta['pedoman_text'], 3000) . "\n\"\"\"\n";
+        }
+        if (!empty($revMeta['data_awal'])) {
+            $revProjectRules .= "DATA AWAL PENELITIAN MAHASISWA: \"{$revMeta['data_awal']}\"\n";
+        }
+
         $modeRule = $revisionMode === 'format'
-            ? "MODE REVISI FORMAT PENULISAN: Perbaiki struktur kalimat sesuai EYD V & KBBI, hilangkan kalimat pembuka klise AI, rapikan penomoran sub-bab desimal & poin bernomor, serta pastikan format sitasi dalam teks konsisten."
-            : "MODE REVISI ISI SKRIPSI: Perdalam substansi akademik, tambahkan argumen empiris/sitasi terbaru, perbaiki celah logika, dan terapkan koreksi substansi dari dosen pembimbing.";
+            ? "MODE REVISI FORMAT PENULISAN: Perbaiki struktur kalimat sesuai kaidah bahasa {$revBahasa} ilmiah baku, hilangkan kalimat pembuka klise AI, rapikan penomoran sub-bab ({$revFormatNomor}) & poin bernomor, serta pastikan format sitasi dalam teks konsisten dengan gaya {$revGaya}."
+            : "MODE REVISI ISI SKRIPSI: Perdalam substansi akademik dalam Bahasa {$revBahasa}, tambahkan argumen empiris/sitasi gaya {$revGaya} terbaru (>= {$revTahunMin}), perbaiki celah logika, dan terapkan koreksi substansi dari dosen pembimbing.";
 
         $isSpecificSub = !empty($subchapter) && !str_contains(strtolower($subchapter), 'semua') && !str_contains(strtolower($subchapter), 'utuh');
         $subBlock = $isSpecificSub ? $this->extractSubchapterText($currentContent, $subchapter) : null;
@@ -5814,7 +7174,7 @@ INSTRUKSI MUTLAK:
 
                 $prompt = "PERAN: Anda adalah Editor Akademik & Pembimbing Skripsi Profesional Indonesia.
 TUGAS REVISI PRESISI (SURGICAL REVISION): Lakukan revisi HANYA pada sub-bab \"{$targetHeading}\" berikut untuk skripsi berjudul \"{$project->judul}\" (Prodi: {$project->prodi}).
-{$modeRule}
+{$modeRule}{$revProjectRules}
 
 INSTRUKSI REVISI DARI MAHASISWA / DOSEN PEMBIMBING (TERAPKAN DENGAN TEPAT):
 \"\"\"
@@ -5857,7 +7217,7 @@ ATURAN REVISI PRESISI (SANGAT KETAT):
                 $cleanPromptBody = preg_replace('/<\/?(?:p|div|span|strong|em|b|i|u|br|table|thead|tbody|tr|th|td|ul|ol|li|h[1-6])\b[^>]*>/i', '', (string) $currentContent);
                 $prompt = "PERAN: Anda adalah Profesor Pembimbing Skripsi Senior.
 TUGAS: Lakukan penyempurnaan pada {$chapterName} untuk skripsi berjudul \"{$project->judul}\" (Prodi: {$project->prodi}, Metode: {$project->metode_penelitian}).
-{$modeRule}
+{$modeRule}{$revProjectRules}
 
 NASKAH {$chapterName} SAAT INI:
 \"\"\"
@@ -5887,6 +7247,7 @@ ATURAN REVISI (SANGAT KETAT):
             }
 
             $project->{$chapter . '_content'} = $cleanContent;
+            $this->syncVerifiedDaftarPustakaAutomatically($project, $revGaya, $revTahunMin);
             $project->save();
 
             return response()->json([
@@ -5931,24 +7292,67 @@ ATURAN REVISI (SANGAT KETAT):
 
         if ($request->chapter === 'doc_format') {
             $meta = $this->getProjectMeta($project);
-            $font = strtolower(trim((string) $request->input('font_family', 'times')));
+            $prevDocFmt = is_array($meta['doc_format'] ?? null) ? $meta['doc_format'] : [];
+            $font = strtolower(trim((string) $request->input('font_family', $prevDocFmt['font'] ?? 'times')));
             if (!in_array($font, ['times', 'arial', 'georgia'], true)) {
                 $font = 'times';
             }
+            $lineSpacing = (string) $request->input('line_spacing', $prevDocFmt['line_spacing'] ?? '1.5');
+            if (!in_array($lineSpacing, ['1.0', '1.15', '1.5', '2.0'], true)) {
+                $lineSpacing = '1.5';
+            }
+            $allowedPositions = [
+                'bawah_tengah',
+                'awal_bawah_lanjutan_kanan_atas',
+                'bawah_kanan',
+                'kanan_atas',
+                'awal_tanpa_lanjutan_bawah_tengah',
+                'awal_tanpa_lanjutan_kanan_atas',
+            ];
+            $pageNumPosition = strtolower(trim((string) $request->input('page_num_position', $prevDocFmt['page_num_position'] ?? ($meta['posisi_nomor_halaman'] ?? 'bawah_tengah'))));
+            if (!in_array($pageNumPosition, $allowedPositions, true)) {
+                $pageNumPosition = 'bawah_tengah';
+            }
+            $allowedFormats = ['romawi_kecil_arab', 'romawi_besar_arab', 'arab_semua'];
+            $pageNumFormat = strtolower(trim((string) $request->input('page_num_format', $prevDocFmt['page_num_format'] ?? ($meta['format_nomor_halaman'] ?? 'romawi_kecil_arab'))));
+            if (!in_array($pageNumFormat, $allowedFormats, true)) {
+                $pageNumFormat = 'romawi_kecil_arab';
+            }
+            if ($request->filled('format_nomor')) {
+                $subFmt = strtoupper(trim((string) $request->input('format_nomor')));
+                if (in_array($subFmt, ['1.1', 'A.', 'A.1', 'I.A'], true)) {
+                    $meta['format_nomor'] = $subFmt;
+                }
+            }
+            $mTop = (string) max(1, min(6, (float) $request->input('margin_top', $prevDocFmt['top'] ?? 4)));
+            $mLeft = (string) max(1, min(6, (float) $request->input('margin_left', $prevDocFmt['left'] ?? 4)));
+            $mBottom = (string) max(1, min(6, (float) $request->input('margin_bottom', $prevDocFmt['bottom'] ?? 3)));
+            $mRight = (string) max(1, min(6, (float) $request->input('margin_right', $prevDocFmt['right'] ?? 3)));
             $docFormat = [
                 'font' => $font,
-                'top' => (string) max(1, min(6, (float) $request->input('margin_top', 4))),
-                'left' => (string) max(1, min(6, (float) $request->input('margin_left', 4))),
-                'bottom' => (string) max(1, min(6, (float) $request->input('margin_bottom', 3))),
-                'right' => (string) max(1, min(6, (float) $request->input('margin_right', 3))),
+                'font_family' => $font,
+                'line_spacing' => $lineSpacing,
+                'page_num_position' => $pageNumPosition,
+                'page_num_format' => $pageNumFormat,
+                'top' => $mTop,
+                'left' => $mLeft,
+                'bottom' => $mBottom,
+                'right' => $mRight,
+                'margin_top' => $mTop,
+                'margin_left' => $mLeft,
+                'margin_bottom' => $mBottom,
+                'margin_right' => $mRight,
             ];
             $meta['doc_format'] = $docFormat;
+            $meta['posisi_nomor_halaman'] = $pageNumPosition;
+            $meta['format_nomor_halaman'] = $pageNumFormat;
             $project->citation_validation = json_encode($meta, JSON_UNESCAPED_UNICODE);
             $project->save();
 
             return $this->applyNoStoreHeaders(response()->json([
                 'status' => 'success',
                 'doc_format' => $docFormat,
+                'format_nomor' => $meta['format_nomor'] ?? '1.1',
             ]));
         }
 
@@ -5967,6 +7371,9 @@ ATURAN REVISI (SANGAT KETAT):
                 $img = trim((string) ($item['image_base64'] ?? ''));
                 if ($img !== '' && !str_starts_with($img, 'data:image/')) {
                     $img = 'data:image/jpeg;base64,' . $img;
+                }
+                if ($img !== '' && !preg_match('#^data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$#i', $img)) {
+                    $img = '';
                 }
                 $text = Str::limit(trim((string) ($item['content'] ?? '')), 12000, '');
                 $fname = trim((string) ($item['file_name'] ?? ''));
@@ -6007,6 +7414,7 @@ ATURAN REVISI (SANGAT KETAT):
                 'lokasi' => trim((string) ($rawData['lokasi'] ?? '')),
                 'metrik' => trim((string) ($rawData['metrik'] ?? '')),
                 'evaluasi' => trim((string) ($rawData['evaluasi'] ?? '')),
+                'tables_markdown' => Str::limit(trim((string) ($rawData['tables_markdown'] ?? ($meta['data_riil']['tables_markdown'] ?? ''))), 18000, ''),
             ];
             $meta['data_riil'] = $cleanData;
             $project->citation_validation = json_encode($meta, JSON_UNESCAPED_UNICODE);
@@ -6021,6 +7429,9 @@ ATURAN REVISI (SANGAT KETAT):
 
         if ($request->chapter === 'identity') {
             $meta = $this->getProjectMeta($project);
+            if ($request->filled('judul')) {
+                $project->judul = Str::limit(trim((string) $request->input('judul')), 500, '');
+            }
             if ($request->filled('nama'))
                 $meta['nama'] = trim($request->input('nama'));
             if ($request->filled('nim'))
@@ -6029,6 +7440,13 @@ ATURAN REVISI (SANGAT KETAT):
                 $meta['kampus'] = trim($request->input('kampus'));
             if ($request->filled('fakultas'))
                 $meta['fakultas'] = trim($request->input('fakultas'));
+            if ($request->has('kota'))
+                $meta['kota'] = trim((string) $request->input('kota'));
+            foreach (['dosen_pembimbing_1', 'nip_pembimbing_1', 'dosen_pembimbing_2', 'nip_pembimbing_2', 'ketua_prodi', 'nip_kaprodi', 'dekan', 'rektor'] as $optKey) {
+                if ($request->has($optKey)) {
+                    $meta[$optKey] = trim((string) $request->input($optKey));
+                }
+            }
             if ($request->filled('prodi')) {
                 $meta['prodi'] = trim($request->input('prodi'));
                 $project->prodi = trim($request->input('prodi'));
@@ -6072,7 +7490,13 @@ ATURAN REVISI (SANGAT KETAT):
 
         if ($request->chapter === 'front') {
             $meta = $this->getProjectMeta($project);
-            $meta['front_matter_html'] = trim($request->content);
+            $sanitizedFront = preg_replace([
+                '#<\s*(script|iframe|object|embed|form|meta|link|base|svg)[^>]*>.*?<\s*/\s*\1\s*>#is',
+                '#<\s*(script|iframe|object|embed|form|meta|link|base)[^>]*/?\s*>#is',
+                '#\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)#i',
+                '#(?:javascript|vbscript)\s*:#i',
+            ], '', trim((string) $request->content));
+            $meta['front_matter_html'] = trim((string) $sanitizedFront);
             $project->citation_validation = json_encode($meta, JSON_UNESCAPED_UNICODE);
             $project->save();
 
@@ -6083,6 +7507,18 @@ ATURAN REVISI (SANGAT KETAT):
             ]);
         }
 
+        $authUser = Auth::user();
+        if ($authUser && in_array($request->chapter, ['bab2', 'bab3', 'bab4', 'bab5'], true)) {
+            $chapGate = $this->billing()->canGenerateChapter($authUser, $project, $request->chapter);
+            if (empty($chapGate['allowed'])) {
+                return response()->json([
+                    'status' => 'upgrade_required',
+                    'reason' => $chapGate['reason'] ?? 'chapter_locked',
+                    'message' => $chapGate['message'] ?? 'Aktifkan paket mulai dari Paket Starter Rp15.000 untuk menyimpan dan membuka Bab II–V.',
+                ], 402);
+            }
+        }
+
         $field = $request->chapter === 'daftar_pustaka' ? 'daftar_pustaka' : $request->chapter . '_content';
         $saveVal = trim($request->content);
         if (in_array($request->chapter, ['bab1', 'bab2', 'bab3', 'bab4'], true)) {
@@ -6091,6 +7527,13 @@ ATURAN REVISI (SANGAT KETAT):
 
         $project->{$field} = $saveVal;
         $project->save();
+
+        if (in_array($request->chapter, ['bab1', 'bab2', 'bab3', 'bab4'], true)) {
+            try {
+                $this->syncVerifiedDaftarPustakaAutomatically($project);
+            } catch (\Throwable $e) {
+            }
+        }
 
         return response()->json([
             'status' => 'success',
@@ -6190,8 +7633,9 @@ ATURAN REVISI (SANGAT KETAT):
     {
         $content = str_replace(["\r\n", "\r"], "\n", $content);
         // Bersihkan judul BAB ganda & sitasi terpotong baris di naskah lama saat ekspor PDF
-        $content = (string) preg_replace('/^\s*(?:#+\s*)?BAB\s+[IVX0-9]+(?:\s+[^\n]{0,80})?\s*\n+/i', '', $content);
+        $content = (string) preg_replace('/^\s*(?:#+\s*)?(?:BAB|CHAPTER)\s+[IVX0-9]+(?:\s+[^\n]{0,80})?\s*\n+/i', '', $content);
         $content = (string) preg_replace('/\b(et\s+al\.|dkk\.)\s*\n+\s*(\(\d{4}[a-z]?\))/i', '$1 $2', $content);
+        $content = $this->splitInlineTableCaptions($content);
         $lines = explode("\n", $content);
         $html = '';
         $inOl = false;
@@ -6304,28 +7748,29 @@ ATURAN REVISI (SANGAT KETAT):
                     $pendingTableCaption = '';
                 }
 
-                // Tabel Akademik Bergaris Lengkap (Full-Grid Crisp Table Standar Skripsi Indonesia)
-                $html .= "<table style='width:100%; table-layout:fixed; border-collapse:collapse; margin:4pt 0 12pt 0; font-size:{$fontSize}; font-family:inherit; border:1pt solid #000000; {$avoidSplit}'>";
+                // Tabel Akademik 3 Garis Terbuka (3-Line Open Academic Table Standar Skripsi SN-Dikti — Hitam Putih Murni)
+                $html .= "<table style='width:100%; table-layout:fixed; border-collapse:collapse; margin:4pt 0 12pt 0; font-size:{$fontSize}; font-family:inherit; border-top:1.2pt solid #000000; border-bottom:1.2pt solid #000000; border-left:none; border-right:none; {$avoidSplit}'>";
                 foreach ($rows as $rIdx => $cols) {
                     $isHeader = ($rIdx === 0);
                     if ($isHeader) {
-                        $html .= "<thead style='display:table-header-group; page-break-after:avoid; break-after:avoid;'><tr style='background:#f1f5f9; page-break-inside:avoid; page-break-after:avoid; break-after:avoid;'>";
+                        $html .= "<thead style='display:table-header-group; page-break-after:avoid; break-after:avoid;'><tr style='background:#ffffff; page-break-inside:avoid; page-break-after:avoid; break-after:avoid;'>";
                         foreach ($cols as $cIdx => $col) {
                             $cleanCol = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $col)));
                             $wStyle = isset($colWidths[$cIdx]) ? "width:{$colWidths[$cIdx]};" : "";
-                            $html .= "<th style='{$wStyle} padding:{$cellPadding}; font-weight:bold; text-align:center; vertical-align:middle; border:0.75pt solid #000000; border-bottom:1.2pt solid #000000; line-height:{$lineHeight}; font-size:{$headerSize}; word-break:normal; overflow-wrap:break-word; background:#f1f5f9;'>" . $this->pdfSafeText($cleanCol) . "</th>";
+                            $html .= "<th style='{$wStyle} padding:{$cellPadding}; font-weight:bold; text-align:center; vertical-align:middle; border-top:1.2pt solid #000000; border-bottom:0.9pt solid #000000; border-left:none; border-right:none; line-height:{$lineHeight}; font-size:{$headerSize}; word-break:normal; overflow-wrap:break-word; background:#ffffff;'>" . $this->pdfSafeText($cleanCol) . "</th>";
                         }
                         $html .= "</tr></thead><tbody>";
                     } else {
-                        $rowBg = ($rIdx % 2 === 0) ? '#fafbfc' : '#ffffff';
-                        $html .= "<tr style='background:{$rowBg}; page-break-inside:avoid;'>";
+                        $isLastDataRow = ($rIdx === count($rows) - 1);
+                        $rowBottomBorder = $isLastDataRow ? '1.2pt solid #000000' : '0.35pt solid #e2e8f0';
+                        $html .= "<tr style='background:#ffffff; page-break-inside:avoid;'>";
                         foreach ($cols as $cIdx => $col) {
                             $cleanCol = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $col)));
                             $isNum = ($cIdx === 0 && preg_match('/^\d+$/', $cleanCol));
-                            $isMetric = preg_match('/^[\d\s,.\-%—\(\)<>]+$/', $cleanCol);
+                            $isMetric = preg_match('/^[\d\s,.\-%—\(\)<>±≤≥]+$/u', $cleanCol);
                             $align = ($isNum || $isMetric) ? 'center' : 'left';
                             $wStyle = isset($colWidths[$cIdx]) ? "width:{$colWidths[$cIdx]};" : "";
-                            $html .= "<td style='{$wStyle} padding:{$cellPadding}; text-align:{$align}; vertical-align:top; border:0.65pt solid #000000; line-height:{$lineHeight}; font-size:{$fontSize}; word-wrap:break-word; overflow-wrap:break-word;'>" . $this->pdfSafeText($cleanCol) . "</td>";
+                            $html .= "<td style='{$wStyle} padding:{$cellPadding}; text-align:{$align}; vertical-align:top; border-top:none; border-left:none; border-right:none; border-bottom:{$rowBottomBorder}; line-height:{$lineHeight}; font-size:{$fontSize}; word-wrap:break-word; overflow-wrap:break-word; background:#ffffff;'>" . $this->pdfSafeText($cleanCol) . "</td>";
                         }
                         $html .= "</tr>";
                     }
@@ -6372,32 +7817,20 @@ ATURAN REVISI (SANGAT KETAT):
             $isFlowchart = !$hasBoxDrawing && (str_contains($rawCode, '-->') || str_contains($rawCode, '->') || str_contains($rawCode, '↓') || preg_match('/\[.+?\]/', $rawCode));
 
             if ($isFlowchart) {
-                $isBab2 = str_contains($content, 'BAB II') || str_contains($content, 'TINJAUAN PUSTAKA') || str_contains($content, '2.1 Landasan Teori') || str_contains($content, 'Kerangka Berpikir') || str_contains($content, 'Kerangka Pemikiran');
-                $isFramework = $isBab2 || str_contains($rawCode, 'Permasalahan') || str_contains($rawCode, 'Landasan Teori') || str_contains($rawCode, 'Kerangka Pemikiran') || str_contains($rawCode, 'Fenomena') || str_contains($pendingFigureCaption, '2.1') || str_contains(strtolower($pendingFigureCaption), 'kerangka');
+                $validNodes = $this->extractCleanFlowchartNodes($rawCode, $codeLines);
+                $isFramework = $this->detectIsFrameworkDiagram((string) $content, $rawCode, (string) $pendingFigureCaption, $validNodes);
                 $caption = !empty($pendingFigureCaption)
                     ? $pendingFigureCaption
                     : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian');
                 $pendingFigureCaption = '';
-
-                // Ekstraksi node dinamis akademik
-                preg_match_all('/\[(.*?)\]/', $rawCode, $nodeMatches);
-                $rawNodes = !empty($nodeMatches[1]) ? $nodeMatches[1] : array_filter(array_map('trim', $codeLines), fn($l) => !empty($l) && !str_starts_with($l, 'graph') && !preg_match('/^[↓V\-\->\s|+~#=]+$/', $l));
-                $validNodes = [];
-                foreach ($rawNodes as $node) {
-                    $cn = trim(strip_tags($node));
-                    if (preg_match('/^(?:SIMBOL\s+DATA|DATA\s*\/\s*INPUT|SUB-PROSES|PREDEFINED\s+PROCESS|PROSES\s+SISTEM|PROSES|KEPUTUSAN|DECISION|TERMINATOR)$/i', $cn)) {
-                        continue;
-                    }
-                    $cn = preg_replace('/^[\[\/\s\-—]+|[\]\/\s\-—]+$/', '', $cn);
-                    if (str_starts_with($cn, '(') && str_ends_with($cn, ')') && substr_count($cn, '(') === 1 && substr_count($cn, ')') === 1) {
-                        $cn = trim(substr($cn, 1, -1));
-                    }
-                    if (!empty($cn) && !preg_match('/^[↓V\-\->\s|+~#={}()\\[\\]]+$/', $cn) && !in_array($cn, ['{', '}', '(', ')', '[', ']', ';'])) {
-                        $validNodes[] = $cn;
-                    }
-                }
                 if (!empty($validNodes)) {
-                    $svg = $this->buildFlowchartSvg($validNodes, $isFramework);
+                    $useAnsiPdf = $this->activeRenderingProject
+                        ? self::isEngineeringOrItFlowchartDomain((string) $this->activeRenderingProject->prodi, (string) $this->activeRenderingProject->judul, (string) $this->activeRenderingProject->metode_penelitian)
+                        : self::isEngineeringOrItFlowchartDomain('', (string) $judul, '');
+                    if (!$isFramework && !$useAnsiPdf && str_contains($caption, '(Flowchart)')) {
+                        $caption = str_replace('Diagram Alur (Flowchart)', 'Bagan Alur', $caption);
+                    }
+                    $svg = $this->buildFlowchartSvg($validNodes, $isFramework, $useAnsiPdf);
                     $svgB64 = base64_encode($svg);
                     $figTocAttr = '';
                     if (preg_match('/^(?:Gambar|Bagan)\s+(\d+\.\d+[\w.\-]*)/i', $caption, $mfId)) {
@@ -6523,21 +7956,23 @@ ATURAN REVISI (SANGAT KETAT):
                 continue;
             }
 
-            // Sub-sub-bab (### ..., 1.6.1 ..., atau 1. Manfaat Teoretis)
-            if (preg_match('/^(?:###\s+|\d+\.\d+\.\d+\.?\s+)(.+)$/', $trimmed, $m) || preg_match('/^\d+\.\s+(Manfaat\s+[A-Za-z]+|Tujuan\s+[A-Za-z]+)/i', $trimmed)) {
+            // Sub-sub-bab (### ..., 1.6.1 ..., A.1 ..., atau 1. Manfaat Teoretis)
+            if (preg_match('/^(?:###\s+|\d+\.\d+\.\d+\.?\s+|[A-Z]\.\d+\.?\s+)(.+)$/', $trimmed, $m) || preg_match('/^\d+\.\s+(Manfaat\s+[A-Za-z]+|Tujuan\s+[A-Za-z]+)/i', $trimmed)) {
                 $closeLists();
                 $clean = trim(preg_replace('/^(\*{1,2}|#+\s*|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $trimmed));
                 $html .= "<h4 style='font-size:12pt; font-weight:bold; margin-top:10pt; margin-bottom:4pt; text-align:left; text-indent:0; page-break-after:avoid; break-after:avoid;'>" . e($clean) . "</h4>";
                 continue;
             }
 
-            // Sub-bab utama (A. ..., 1.1 ..., ## ...)
-            if (preg_match('/^(?:##\s+|[A-Z]\.\s+|\d+\.\d+\.?\s+)(.+)$/', $trimmed, $m)) {
+            // Sub-bab utama (A. ..., I. ..., 1.1 ..., ## ...)
+            if (preg_match('/^(?:##\s+|[A-Z]\.\s+|(?:I|II|III|IV|V|VI|VII|VIII|IX|X)\.\s+|\d+\.\d+\.?\s+)(.+)$/', $trimmed, $m)) {
                 $closeLists();
                 $clean = trim(preg_replace('/^(\*{1,2}|#+\s*|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $trimmed));
                 $subTocAttr = '';
                 if (preg_match('/^(\d+\.\d+)\.?\s+/', $clean, $msId)) {
                     $subTocAttr = " data-toc-id='sub_" . e($msId[1]) . "'";
+                } else {
+                    $subTocAttr = " data-toc-id='sub_lbl_" . substr(md5(strtolower($clean)), 0, 10) . "'";
                 }
                 $html .= "<h3{$subTocAttr} style='font-size:12pt; font-weight:bold; margin-top:14pt; margin-bottom:6pt; text-align:left; text-indent:0; page-break-after:avoid; break-after:avoid;'>" . e($clean) . "</h3>";
                 continue;
@@ -6600,19 +8035,266 @@ ATURAN REVISI (SANGAT KETAT):
         return $html;
     }
 
+    /**
+     * Format nama prodi/kampus di dalam kalimat narasi agar Title Case rapi ("Pendidikan Agama Islam", bukan "PENDIDIKAN AGAMA ISLAM" atau "informatika"),
+     * tetap menjaga akronim resmi tetap kapital.
+     */
+    private function formatAcademicSentenceCaseLabel(string $raw): string
+    {
+        $clean = trim(preg_replace('/\s+/', ' ', $raw));
+        if ($clean === '') {
+            return '';
+        }
+        $acronyms = ['PAI', 'PGSD', 'PGMI', 'PGPAUD', 'PAUD', 'PPKN', 'PKN', 'PJOK', 'DKV', 'TI', 'SI', 'RPL', 'SDM', 'IPS', 'IPA', 'MIPA', 'FKIP', 'FISIP', 'FEB', 'FT', 'FH', 'FK', 'S1', 'D3', 'D4', 'UIN', 'IAIN', 'STAIN', 'UNHAS', 'UGM', 'ITB', 'UI', 'UNPAD', 'UNDIP', 'UNAIR', 'ITS', 'UB', 'UM', 'UPI', 'UNNES', 'USU', 'UNSRI', 'UNAND', 'USK', 'UNM'];
+        $smallWords = ['dan', 'di', 'ke', 'dari', 'pada', 'untuk', 'dalam', 'atas'];
+        $words = explode(' ', $clean);
+        $formatted = [];
+        foreach ($words as $idx => $w) {
+            $upper = mb_strtoupper($w, 'UTF-8');
+            if (in_array($upper, $acronyms, true)) {
+                $formatted[] = $upper === 'PPKN' ? 'PPKn' : $upper;
+            } elseif ($idx > 0 && in_array(mb_strtolower($w, 'UTF-8'), $smallWords, true)) {
+                $formatted[] = mb_strtolower($w, 'UTF-8');
+            } else {
+                $formatted[] = mb_convert_case(mb_strtolower($w, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+            }
+        }
+        return implode(' ', $formatted);
+    }
+
+    /**
+     * Tentukan nama kota kampus secara cerdas dari field $meta['kota'] atau nama universitas;
+     * bila tidak diketahui, kembalikan string kosong agar tidak mencetak "(Kota)" atau "AI Universitas, 7 Desember".
+     */
+    private function deriveAcademicCity(?string $explicitCity, string $kampus, string $frontHtml = ''): string
+    {
+        $c = trim((string) $explicitCity);
+        if ($c !== '' && !preg_match('/^\(?kota\)?$/i', $c)) {
+            return $c;
+        }
+        if ($frontHtml !== '') {
+            $plainFront = self::safeStripHtmlTags(str_replace(['<br>', '<br/>', '</p>', '</div>'], "\n", $frontHtml));
+            if (preg_match('/(?:^|\n)\s*([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\s]{2,28}),\s+\d{0,2}\s*(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)\s+20\d{2}/u', $plainFront, $mCity)) {
+                $cand = trim($mCity[1]);
+                if (!preg_match('/universitas|institut|sekolah\s+tinggi|politeknik|fakultas|kota/i', $cand)) {
+                    return $cand;
+                }
+            }
+        }
+        $k = mb_strtolower($kampus, 'UTF-8');
+        $cityMap = [
+            'hasanuddin' => 'Makassar', 'unhas' => 'Makassar', 'makassar' => 'Makassar', 'alauddin' => 'Makassar',
+            'muslim indonesia' => 'Makassar', 'unismuh' => 'Makassar', 'muhammadiyah makassar' => 'Makassar', 'negeri makassar' => 'Makassar',
+            'bosowa' => 'Makassar', 'fajar' => 'Makassar', 'ujung pandang' => 'Makassar', 'atmajaya makassar' => 'Makassar', 'dipa makassar' => 'Makassar',
+            'parepare' => 'Parepare', 'palopo' => 'Palopo', 'cokroaminoto palopo' => 'Palopo', 'bone' => 'Watampone', 'watampone' => 'Watampone',
+            'sulawesi barat' => 'Majene', 'majene' => 'Majene', 'mamuju' => 'Mamuju', 'gorontalo' => 'Gorontalo',
+            'universitas indonesia' => 'Depok', 'depok' => 'Depok',
+            'gadjah mada' => 'Yogyakarta', 'ugm' => 'Yogyakarta', 'yogyakarta' => 'Yogyakarta', 'sunan kalijaga' => 'Yogyakarta',
+            'bandung' => 'Bandung', 'padjadjaran' => 'Bandung', 'unpad' => 'Bandung', 'pendidikan indonesia' => 'Bandung',
+            'airlangga' => 'Surabaya', 'unair' => 'Surabaya', 'sepuluh nopember' => 'Surabaya', 'surabaya' => 'Surabaya',
+            'brawijaya' => 'Malang', 'malang' => 'Malang',
+            'diponegoro' => 'Semarang', 'undip' => 'Semarang', 'semarang' => 'Semarang', 'walisongo' => 'Semarang',
+            'sumatera utara' => 'Medan', 'medan' => 'Medan',
+            'sriwijaya' => 'Palembang', 'palembang' => 'Palembang',
+            'andalas' => 'Padang', 'padang' => 'Padang',
+            'syiah kuala' => 'Banda Aceh', 'ar-raniry' => 'Banda Aceh', 'banda aceh' => 'Banda Aceh',
+            'jakarta' => 'Jakarta', 'syarif hidayatullah' => 'Jakarta',
+            'sebelas maret' => 'Surakarta', 'surakarta' => 'Surakarta', 'solo' => 'Surakarta',
+            'udayana' => 'Denpasar', 'denpasar' => 'Denpasar', 'bali' => 'Denpasar',
+            'lambung mangkurat' => 'Banjarmasin', 'banjarmasin' => 'Banjarmasin',
+            'mulawarman' => 'Samarinda', 'samarinda' => 'Samarinda',
+            'tanjungpura' => 'Pontianak', 'pontianak' => 'Pontianak',
+            'riau' => 'Pekanbaru', 'pekanbaru' => 'Pekanbaru',
+            'lampung' => 'Bandar Lampung', 'bandar lampung' => 'Bandar Lampung',
+            'sam ratulangi' => 'Manado', 'manado' => 'Manado',
+            'halu oleo' => 'Kendari', 'kendari' => 'Kendari',
+            'tadulako' => 'Palu', 'palu' => 'Palu',
+            'mataram' => 'Mataram',
+            'cendana' => 'Kupang', 'kupang' => 'Kupang',
+            'cendrawasih' => 'Jayapura', 'cenderawasih' => 'Jayapura', 'jayapura' => 'Jayapura',
+            'pattimura' => 'Ambon', 'ambon' => 'Ambon',
+            'jember' => 'Jember', 'jenderal soedirman' => 'Purwokerto', 'bogor' => 'Bogor', 'ipb' => 'Bogor',
+        ];
+        foreach ($cityMap as $needle => $cityName) {
+            if (str_contains($k, $needle)) {
+                return $cityName;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Ekstrak variabel format & identitas halaman depan secara terpadu untuk Word & PDF
+     * (membaca query request, fallback ke $meta['doc_format'], serta membaca hasil edit halaman depan $meta['front_matter_html']).
+     */
+    private function resolveAcademicExportConfig(Project $project, Request $request, array $meta): array
+    {
+        $docFmt = is_array($meta['doc_format'] ?? null) ? $meta['doc_format'] : [];
+        $marginTop = max(1.0, min(6.0, (float) $request->input('margin_top', $docFmt['margin_top'] ?? ($docFmt['top'] ?? 4.0))));
+        $marginLeft = max(1.0, min(6.0, (float) $request->input('margin_left', $docFmt['margin_left'] ?? ($docFmt['left'] ?? 4.0))));
+        $marginBottom = max(1.0, min(6.0, (float) $request->input('margin_bottom', $docFmt['margin_bottom'] ?? ($docFmt['bottom'] ?? 3.0))));
+        $marginRight = max(1.0, min(6.0, (float) $request->input('margin_right', $docFmt['margin_right'] ?? ($docFmt['right'] ?? 3.0))));
+        $fontKey = strtolower(trim((string) $request->input('font_family', $docFmt['font_family'] ?? ($docFmt['font'] ?? 'times'))));
+        if (!in_array($fontKey, ['times', 'arial', 'georgia'], true)) {
+            $fontKey = 'times';
+        }
+        $lineSpacing = (float) $request->input('line_spacing', $docFmt['line_spacing'] ?? 1.5);
+        if (!in_array($lineSpacing, [1.0, 1.15, 1.5, 2.0], true)) {
+            $lineSpacing = (!empty($meta['pedoman_text']) && preg_match('/\b(2\s*spasi|spasi\s*2(?:\.0|,0)?|spasi\s+ganda|double\s+spac)/i', (string) $meta['pedoman_text']))
+                ? 2.0
+                : 1.5;
+        }
+
+        $allowedPositions = [
+            'bawah_tengah',
+            'awal_bawah_lanjutan_kanan_atas',
+            'bawah_kanan',
+            'kanan_atas',
+            'awal_tanpa_lanjutan_bawah_tengah',
+            'awal_tanpa_lanjutan_kanan_atas',
+        ];
+        $pageNumPosition = strtolower(trim((string) $request->input(
+            'page_num_position',
+            $docFmt['page_num_position'] ?? ($meta['posisi_nomor_halaman'] ?? '')
+        )));
+        if (!in_array($pageNumPosition, $allowedPositions, true)) {
+            if (!empty($meta['pedoman_text']) && preg_match('/\b(pojok\s+kanan\s+atas|sudut\s+kanan\s+atas|kanan\s+atas)\b/i', (string) $meta['pedoman_text'])) {
+                $pageNumPosition = 'awal_bawah_lanjutan_kanan_atas';
+            } else {
+                $pageNumPosition = 'bawah_tengah';
+            }
+        }
+
+        $allowedFormats = ['romawi_kecil_arab', 'romawi_besar_arab', 'arab_semua'];
+        $pageNumFormat = strtolower(trim((string) $request->input(
+            'page_num_format',
+            $docFmt['page_num_format'] ?? ($meta['format_nomor_halaman'] ?? 'romawi_kecil_arab')
+        )));
+        if (!in_array($pageNumFormat, $allowedFormats, true)) {
+            $pageNumFormat = 'romawi_kecil_arab';
+        }
+
+        $frontHtml = trim((string) ($meta['front_matter_html'] ?? ''));
+        $kampusRaw = trim((string) ($request->input('kampus') ?: ($meta['kampus'] ?? 'UNIVERSITAS')));
+        $prodiRaw = trim((string) ($project->prodi ?: ($meta['prodi'] ?? 'Program Studi')));
+        $prodiSentence = $this->formatAcademicSentenceCaseLabel($prodiRaw);
+        $kampusSentence = $this->formatAcademicSentenceCaseLabel($kampusRaw);
+        $kota = $this->deriveAcademicCity($meta['kota'] ?? null, $kampusRaw, $frontHtml);
+
+        $dospem1 = trim((string) ($meta['dosen_pembimbing_1'] ?? ''));
+        $nip1 = trim((string) ($meta['nip_pembimbing_1'] ?? ''));
+        $dospem2 = trim((string) ($meta['dosen_pembimbing_2'] ?? ''));
+        $nip2 = trim((string) ($meta['nip_pembimbing_2'] ?? ''));
+        $kaprodi = trim((string) ($meta['ketua_prodi'] ?? ''));
+        $nipKaprodi = trim((string) ($meta['nip_kaprodi'] ?? ''));
+        $dekan = trim((string) ($meta['dekan'] ?? ''));
+        $rektor = trim((string) ($meta['rektor'] ?? ''));
+
+        // Jika mahasiswa mengedit langsung teks di kertas Sampul / Pengesahan / Abstrak pada Workspace, tarik perubahannya!
+        $editedAbstrakId = '';
+        $editedAbstractEn = '';
+        if ($frontHtml !== '') {
+            $plainFront = trim(preg_replace("/[ \t]+/", ' ', self::safeStripHtmlTags(str_replace(['<br>', '<br/>', '</p>', '</div>', '</li>'], "\n", $frontHtml))));
+            if ($dospem1 === '' && preg_match('/Dosen\s+Pembimbing\s+I\b\s*\n+([^\n_]{4,70})\n+\s*NIP/iu', $plainFront, $mp1)) {
+                $cand = trim($mp1[1], " ()_\t");
+                if ($cand !== '' && !str_contains($cand, '___')) {
+                    $dospem1 = $cand;
+                }
+            }
+            if ($dospem2 === '' && preg_match('/Dosen\s+Pembimbing\s+II\b\s*\n+([^\n_]{4,70})\n+\s*NIP/iu', $plainFront, $mp2)) {
+                $cand = trim($mp2[1], " ()_\t");
+                if ($cand !== '' && !str_contains($cand, '___')) {
+                    $dospem2 = $cand;
+                }
+            }
+            if ($kaprodi === '' && preg_match('/Ketua\s+Program\s+Studi[^\n]*\n+([^\n_]{4,70})\n+\s*NIP/iu', $plainFront, $mkp)) {
+                $cand = trim($mkp[1], " ()_\t");
+                if ($cand !== '' && !str_contains($cand, '___')) {
+                    $kaprodi = $cand;
+                }
+            }
+            if (preg_match('/\bABSTRAK\b[\s\S]{10,360}?\n(Penelitian\s+ini[\s\S]{80,1800}?)\n\s*Kata\s+Kunci\s*:/iu', $plainFront, $mabId)) {
+                $editedAbstrakId = trim($mabId[1]);
+            }
+            if (preg_match('/\bABSTRACT\b[\s\S]{10,360}?\n(This\s+study[\s\S]{80,1800}?)\n\s*Keywords\s*:/iu', $plainFront, $mabEn)) {
+                $editedAbstractEn = trim($mabEn[1]);
+            }
+        }
+
+        return [
+            'margin_top' => $marginTop,
+            'margin_left' => $marginLeft,
+            'margin_bottom' => $marginBottom,
+            'margin_right' => $marginRight,
+            'font_key' => $fontKey,
+            'line_spacing' => $lineSpacing,
+            'page_num_position' => $pageNumPosition,
+            'page_num_format' => $pageNumFormat,
+            'prodi_sentence' => $prodiSentence,
+            'kampus_sentence' => $kampusSentence,
+            'kota' => $kota,
+            'dospem_1' => $dospem1,
+            'nip_1' => $nip1,
+            'dospem_2' => $dospem2,
+            'nip_2' => $nip2,
+            'kaprodi' => $kaprodi,
+            'nip_kaprodi' => $nipKaprodi,
+            'dekan' => $dekan,
+            'rektor' => $rektor,
+            'edited_abstrak_id' => $editedAbstrakId,
+            'edited_abstract_en' => $editedAbstractEn,
+        ];
+    }
+
+    /**
+     * Tambahkan teks ke elemen PhpWord dengan merender inline **bold** dan *italic* (istilah asing/Latin miring standar skripsi) secara asli.
+     */
+    private function addFormattedAcademicText($container, string $text, array $baseFont, array $pStyle): void
+    {
+        if (!str_contains($text, '*') && !preg_match('/<\/?(?:i|em|b|strong)>/i', $text)) {
+            $container->addText($text, $baseFont, $pStyle);
+            return;
+        }
+        $normalized = str_replace(
+            ['<strong>', '</strong>', '<b>', '</b>', '<em>', '</em>', '<i>', '</i>'],
+            ['**', '**', '**', '**', '*', '*', '*', '*'],
+            $text
+        );
+        $tokens = preg_split('/(\*\*[^*\n]+?\*\*|(?<![A-Za-z0-9*])\*[^*\n]+?\*(?![A-Za-z0-9*]))/u', $normalized, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if (!$tokens || count($tokens) <= 1) {
+            $container->addText(str_replace('**', '', $normalized), $baseFont, $pStyle);
+            return;
+        }
+        $run = $container->addTextRun($pStyle);
+        foreach ($tokens as $tok) {
+            if ($tok === '') {
+                continue;
+            }
+            if (str_starts_with($tok, '**') && str_ends_with($tok, '**') && mb_strlen($tok) > 4) {
+                $run->addText(mb_substr($tok, 2, -2), array_merge($baseFont, ['bold' => true]));
+            } elseif (str_starts_with($tok, '*') && str_ends_with($tok, '*') && mb_strlen($tok) > 2) {
+                $run->addText(mb_substr($tok, 1, -1), array_merge($baseFont, ['italic' => true]));
+            } else {
+                $run->addText($tok, $baseFont);
+            }
+        }
+    }
+
     private function parseAndAddContent($section, $htmlContent, $project = null)
     {
         $text = str_replace(['<p>', '</p>', '<br>', '<br/>'], ["\n", "\n", "\n", "\n"], (string) $htmlContent);
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         // Bersihkan judul BAB ganda & sitasi terpotong baris di naskah lama saat ekspor Word
-        $text = (string) preg_replace('/^\s*(?:#+\s*)?BAB\s+[IVX0-9]+(?:\s+[^\n]{0,80})?\s*\n+/i', '', $text);
+        $text = (string) preg_replace('/^\s*(?:#+\s*)?(?:BAB|CHAPTER)\s+[IVX0-9]+(?:\s+[^\n]{0,80})?\s*\n+/i', '', $text);
         $text = (string) preg_replace('/\b(et\s+al\.|dkk\.)\s*\n+\s*(\(\d{4}[a-z]?\))/i', '$1 $2', $text);
+        $text = $this->splitInlineTableCaptions($text);
         $lines = explode("\n", $text);
+        $lineH = $this->docxLineHeight > 0 ? $this->docxLineHeight : 1.5;
 
         $tableBuffer = [];
         $currentTableCaption = '';
         $currentFigureCaption = '';
-        $flushTable = function () use (&$tableBuffer, &$currentTableCaption, $section) {
+        $flushTable = function () use (&$tableBuffer, &$currentTableCaption, $section, $lineH) {
             if (empty($tableBuffer))
                 return;
             $rows = [];
@@ -6653,7 +8335,8 @@ ATURAN REVISI (SANGAT KETAT):
                 }
 
                 $isFirstColNo = preg_match('/^(no|no\.?|#)$/i', trim($rows[0][0] ?? ''));
-                $totalWidthTwips = 7940; // ~14 cm (A4 21cm - 4cm kiri - 3cm kanan)
+                $printableCm = max(10.0, 21.0 - $this->docxMarginLeftCm - $this->docxMarginRightCm);
+                $totalWidthTwips = (int) round(Converter::cmToTwip($printableCm));
                 // Distribusi proporsional lebar kolom Word sesuai jumlah kolom agar kolom narasi luas & rapi
                 $pctMap = [];
                 if ($maxCols === 6) {
@@ -6680,22 +8363,30 @@ ATURAN REVISI (SANGAT KETAT):
                 }
                 $colTwips = array_map(fn($p) => max(480, (int) round($totalWidthTwips * $p)), $pctMap);
 
-                // Tabel Akademik Bergaris Lengkap (Full-Grid Crisp Table Standar Skripsi Indonesia)
+                // Tabel Akademik 3 Garis Terbuka (3-Line Open Academic Table Standar Skripsi SN-Dikti — Hitam Putih Murni)
                 $table = $section->addTable([
-                    'borderSize' => 6,
-                    'borderColor' => '000000',
-                    'cellMarginTop' => 70,
-                    'cellMarginBottom' => 70,
-                    'cellMarginLeft' => 90,
-                    'cellMarginRight' => 90,
+                    'borderTopSize' => 8,
+                    'borderTopColor' => '000000',
+                    'borderBottomSize' => 8,
+                    'borderBottomColor' => '000000',
+                    'borderLeftSize' => 0,
+                    'borderRightSize' => 0,
+                    'borderInsideVSize' => 0,
+                    'borderInsideHSize' => 0,
+                    'cellMarginTop' => 65,
+                    'cellMarginBottom' => 65,
+                    'cellMarginLeft' => 85,
+                    'cellMarginRight' => 85,
                     'alignment' => Jc::CENTER,
                     'width' => $totalWidthTwips,
                     'unit' => \PhpOffice\PhpWord\SimpleType\TblWidth::TWIP,
                     'layout' => \PhpOffice\PhpWord\Style\Table::LAYOUT_FIXED,
                 ]);
 
+                $totalRowCount = count($rows);
                 foreach ($rows as $rIdx => $rowCells) {
                     $isHeader = ($rIdx === 0);
+                    $isLastRow = ($rIdx === $totalRowCount - 1);
                     $tRow = $table->addRow(null, [
                         'tblHeader' => $isHeader,
                         'cantSplit' => true,
@@ -6707,23 +8398,30 @@ ATURAN REVISI (SANGAT KETAT):
                         $rowCells = array_slice($rowCells, 0, $maxCols);
                     }
                     foreach ($rowCells as $cIdx => $cellText) {
-                        $cleanCell = trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $cellText));
+                        $cleanCell = trim(preg_replace('/^(\*{2}|<b>)+|(\*{2}|<\/b>)+$/i', '', $cellText));
                         $cleanCell = $this->formatAcademicMathText($cleanCell);
                         $thisColWidth = $colTwips[$cIdx] ?? max(950, (int) round($totalWidthTwips / max(1, $maxCols)));
 
                         $cellStyle = [
-                            'bgColor' => $isHeader ? 'F1F5F9' : ($rIdx % 2 === 0 ? 'FAFBFC' : 'FFFFFF'),
+                            'bgColor' => 'FFFFFF',
                             'valign' => $isHeader ? 'center' : 'top',
                         ];
                         if ($isHeader) {
-                            $cellStyle['borderBottomSize'] = 10;
+                            $cellStyle['borderTopSize'] = 8;
+                            $cellStyle['borderTopColor'] = '000000';
+                            $cellStyle['borderBottomSize'] = 6;
+                            $cellStyle['borderBottomColor'] = '000000';
+                        } elseif ($isLastRow) {
+                            $cellStyle['borderBottomSize'] = 8;
                             $cellStyle['borderBottomColor'] = '000000';
                         }
 
                         $cell = $tRow->addCell($thisColWidth, $cellStyle);
-                        $align = ($isHeader || ($isFirstColNo && $cIdx === 0) || preg_match('/^[\d\s,.\-%—\(\)<>]+$/', $cleanCell) || preg_match('/^(tp|fp|fn|tn)$/i', $cleanCell)) ? Jc::CENTER : Jc::LEFT;
+                        $plainCheck = trim(str_replace('*', '', $cleanCell));
+                        $align = ($isHeader || ($isFirstColNo && $cIdx === 0) || preg_match('/^[\d\s,.\-%—\(\)<>±≤≥]+$/u', $plainCheck) || preg_match('/^(tp|fp|fn|tn)$/i', $plainCheck)) ? Jc::CENTER : Jc::LEFT;
                         $fontSize = ($maxCols >= 6) ? 9 : 10;
-                        $cell->addText(
+                        $this->addFormattedAcademicText(
+                            $cell,
                             $cleanCell,
                             ['name' => 'Times New Roman', 'size' => $fontSize, 'bold' => $isHeader],
                             ['alignment' => $align, 'lineHeight' => 1.1, 'spaceBefore' => 0, 'spaceAfter' => 0, 'indentation' => ['firstLine' => 0]]
@@ -6734,12 +8432,13 @@ ATURAN REVISI (SANGAT KETAT):
             } else {
                 // Bukan tabel nyata (mis. 1 baris paragraf berisi notasi |V| atau P(t|c)) -> kembalikan sebagai paragraf biasa
                 foreach ($tableBuffer as $rawFallbackLine) {
-                    $cleanP = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $rawFallbackLine)));
+                    $cleanP = $this->formatAcademicMathText(trim(preg_replace('/^(\*{2}|<b>)+|(\*{2}|<\/b>)+$/i', '', $rawFallbackLine)));
                     if ($cleanP !== '') {
-                        $section->addText(
+                        $this->addFormattedAcademicText(
+                            $section,
                             $cleanP,
                             ['name' => 'Times New Roman', 'size' => 12],
-                            ['alignment' => Jc::BOTH, 'lineHeight' => 1.5, 'spaceBefore' => 0, 'spaceAfter' => 120, 'indentation' => ['firstLine' => 720]]
+                            ['alignment' => Jc::BOTH, 'lineHeight' => $lineH, 'spaceBefore' => 0, 'spaceAfter' => 120, 'indentation' => ['firstLine' => 720]]
                         );
                     }
                 }
@@ -6757,30 +8456,20 @@ ATURAN REVISI (SANGAT KETAT):
             $isFlowchart = str_contains($rawCode, '-->') || str_contains($rawCode, '->') || str_contains($rawCode, '↓') || str_contains($rawCode, 'V') || preg_match('/\[.+?\]/', $rawCode);
 
             if ($isFlowchart) {
-                $isBab2 = str_contains($htmlContent, '2.1 Landasan Teori') || str_contains($htmlContent, 'Kerangka Berpikir') || str_contains($htmlContent, 'Kerangka Pemikiran');
-                $isFramework = $isBab2 || str_contains($rawCode, 'Permasalahan') || str_contains($rawCode, 'Landasan Teori') || str_contains($rawCode, 'Kerangka Pemikiran') || str_contains($rawCode, 'Fenomena') || str_contains($currentFigureCaption, '2.1') || str_contains(strtolower($currentFigureCaption), 'kerangka');
+                $cleanNodes = $this->extractCleanFlowchartNodes($rawCode, $codeLines);
+                $isFramework = $this->detectIsFrameworkDiagram((string) $htmlContent, $rawCode, (string) $currentFigureCaption, $cleanNodes);
                 $caption = !empty($currentFigureCaption) ? $currentFigureCaption : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian');
                 $currentFigureCaption = '';
 
-                preg_match_all('/\[(.*?)\]/', $rawCode, $nodeMatches);
-                $nodes = !empty($nodeMatches[1]) ? $nodeMatches[1] : array_filter(array_map('trim', $codeLines), fn($l) => !empty($l) && !str_starts_with($l, 'graph') && !preg_match('/^[↓V\-\->\s|+~#=]+$/', $l) && !preg_match('/^\+[-+]+\+$/', $l));
-                if (!empty($nodes)) {
-                    $cleanNodes = [];
-                    foreach ($nodes as $node) {
-                        $cn = trim(strip_tags($node));
-                        if (preg_match('/^(?:SIMBOL\s+DATA|DATA\s*\/\s*INPUT|SUB-PROSES|PREDEFINED\s+PROCESS|PROSES\s+SISTEM|PROSES|KEPUTUSAN|DECISION|TERMINATOR)$/i', $cn)) {
-                            continue;
+                if (!empty($cleanNodes)) {
+                    {
+                        $useAnsiWord = $project instanceof Project
+                            ? self::isEngineeringOrItFlowchartDomain((string) $project->prodi, (string) $project->judul, (string) $project->metode_penelitian)
+                            : true;
+                        if (!$isFramework && !$useAnsiWord && str_contains($caption, '(Flowchart)')) {
+                            $caption = str_replace('Diagram Alur (Flowchart)', 'Bagan Alur', $caption);
                         }
-                        $cn = preg_replace('/^[\[\/\s\-—]+|[\]\/\s\-—]+$/', '', $cn);
-                    if (str_starts_with($cn, '(') && str_ends_with($cn, ')') && substr_count($cn, '(') === 1 && substr_count($cn, ')') === 1) {
-                        $cn = trim(substr($cn, 1, -1));
-                    }
-                        if (!empty($cn) && !preg_match('/^[↓V\-\->\s|+~#=]+$/', $cn) && !preg_match('/^\+[-+]+\+$/', $cn) && !in_array($cn, ['{', '}', '(', ')', '[', ']', ';'])) {
-                            $cleanNodes[] = $cn;
-                        }
-                    }
-                    if (!empty($cleanNodes)) {
-                        $pngfc = $this->buildFlowchartWordPng($cleanNodes, $isFramework);
+                        $pngfc = $this->buildFlowchartWordPng($cleanNodes, $isFramework, $useAnsiWord);
                         if ($pngfc && file_exists($pngfc['path'])) {
                             $this->docxTempFiles[] = $pngfc['path'];
                             $section->addImage($pngfc['path'], [
@@ -6790,7 +8479,7 @@ ATURAN REVISI (SANGAT KETAT):
                             ]);
                         } else {
                             $placeholder = '[[FLOWCHART_VML_' . count($this->docxFlowchartVmlMap) . ']]';
-                            $this->docxFlowchartVmlMap[$placeholder] = $this->buildFlowchartWordVml($cleanNodes, $isFramework);
+                            $this->docxFlowchartVmlMap[$placeholder] = $this->buildFlowchartWordVml($cleanNodes, $isFramework, $useAnsiWord);
                             $section->addText($placeholder, ['name' => 'Times New Roman', 'size' => 10], ['alignment' => Jc::CENTER, 'keepNext' => true, 'indentation' => ['firstLine' => 0]]);
                         }
 
@@ -6809,7 +8498,8 @@ ATURAN REVISI (SANGAT KETAT):
         };
 
         foreach ($lines as $line) {
-            $cleanLine = trim(strip_tags($line));
+            // KRITIS: Gunakan safeStripHtmlTags agar tanda klinis/statistik seperti "<90 mmHg", "<3,5", "<0,05" TIDAK PERNAH memotong paragraf Word!
+            $cleanLine = trim(self::safeStripHtmlTags($line));
 
             // Simpan atau tangkap caption tabel
             if (preg_match('/^(?:\*{1,2})?Tabel\s+\d+\.\d+[\w\.\-]*\s*(.*?)(?:\*{1,2})?$/i', $cleanLine)) {
@@ -6862,10 +8552,11 @@ ATURAN REVISI (SANGAT KETAT):
                 }
             }
 
-            // Bersihkan tanda markdown untuk pencocokan heading
-            $unmarked = trim(preg_replace('/^(\*{1,2}|#+\s*|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $cleanLine));
+            // Bersihkan tanda markdown di pinggir untuk pencocokan heading, namun pertahankan *italic* di tengah kalimat
+            $unmarked = trim(preg_replace('/^(#+\s*|<b>|\*{2})+|(<\/b>|\*{2})+$/i', '', $cleanLine));
+            $headingCheck = trim(str_replace('*', '', $unmarked));
 
-            if (!empty($currentFigureCaption) && !preg_match('/^(?:Gambar|Bagan)\s+\d+\.\d+/i', $unmarked) && !str_starts_with($cleanLine, '```')) {
+            if (!empty($currentFigureCaption) && !preg_match('/^(?:Gambar|Bagan)\s+\d+\.\d+/i', $headingCheck) && !str_starts_with($cleanLine, '```')) {
                 $section->addText(
                     $currentFigureCaption,
                     ['bold' => true, 'name' => 'Times New Roman', 'size' => 11],
@@ -6875,42 +8566,52 @@ ATURAN REVISI (SANGAT KETAT):
             }
 
             // Keterangan Sumber Tabel / Gambar
-            if (preg_match('/^Sumber\s*:/i', $unmarked)) {
+            if (preg_match('/^Sumber\s*:/i', $headingCheck)) {
                 $section->addText(
-                    $unmarked,
+                    $headingCheck,
                     ['name' => 'Times New Roman', 'size' => 10, 'italic' => true],
                     ['alignment' => Jc::LEFT, 'lineHeight' => 1.15, 'spaceBefore' => 0, 'spaceAfter' => 120, 'indentation' => ['firstLine' => 0]]
                 );
             }
-            // Heading Level 3: 2.1.1, 2.1.2, 1.6.1, dst.
-            elseif (preg_match('/^(\d+\.\d+\.\d+[\s\.:\-\)][^\n<]+)/i', $unmarked, $m3) || preg_match('/^\d+\.\s+(Manfaat|Tujuan)\s+[A-Za-z]+/i', $unmarked, $m3)) {
-                $section->addTitle($unmarked, 3);
+            // Heading Level 3: 2.1.1, 2.1.2, A.1, A.2, dst.
+            elseif (preg_match('/^(?:(?:\d+\.\d+\.\d+|[A-Z]\.\d+)[\s\.:\-\)][^\n]+)/i', $headingCheck, $m3) || preg_match('/^\d+\.\s+(Manfaat|Tujuan)\s+[A-Za-z]+$/i', $headingCheck, $m3)) {
+                $section->addTitle($headingCheck, 3);
             }
-            // Heading Level 2: 1.1, 1.2, 2.1, 3.1, dst.
-            elseif (preg_match('/^(\d+\.\d+[\s\.:\-\)][^\n<]+)/i', $unmarked, $m2) || preg_match('/^([A-Z]\.[\s\.:\-\)][^\n<]+)/', $unmarked, $ma)) {
-                $section->addTitle($unmarked, 2);
+            // Heading Level 2: 1.1, 1.2, A. Latar Belakang Masalah, I. Latar Belakang Masalah, dst.
+            elseif (preg_match('/^(\d+\.\d+[\s\.:\-\)][^\n]+)/i', $headingCheck, $m2) || (mb_strlen($headingCheck) <= 115 && preg_match('/^((?:[A-Z]|I|II|III|IV|V|VI|VII|VIII|IX|X)\.\s+[A-ZÀ-Ÿ][^\n]+)$/u', $headingCheck, $ma))) {
+                $section->addTitle($headingCheck, 2);
             }
             // Judul Gambar / Bagan (Disimpan untuk diletakkan di BAWAH diagram flowchart)
-            elseif (preg_match('/^(?:Gambar|Bagan)\s+\d+\.\d+/i', $unmarked) && mb_strlen($unmarked) <= 130 && !preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan/i', $unmarked)) {
-                $currentFigureCaption = $unmarked;
+            elseif (preg_match('/^(?:Gambar|Bagan)\s+\d+\.\d+/i', $headingCheck) && mb_strlen($headingCheck) <= 130 && !preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan/i', $headingCheck)) {
+                $currentFigureCaption = $headingCheck;
             }
-            // Poin bernomor: 1. 2. dst.
-            elseif (preg_match('/^\d+\.\s+/', $unmarked)) {
-                $section->addText(
+            // Poin bernomor atau berhuruf kecil: 1. 2. atau a. b.
+            elseif (preg_match('/^(?:\d+|[a-z])[\.\)]\s+/i', $unmarked)) {
+                $this->addFormattedAcademicText(
+                    $section,
                     $this->formatAcademicMathText($unmarked),
                     ['name' => 'Times New Roman', 'size' => 12],
-                    ['alignment' => Jc::BOTH, 'lineHeight' => 1.5, 'indentation' => ['left' => 420, 'hanging' => 360], 'spaceAfter' => 60]
+                    ['alignment' => Jc::BOTH, 'lineHeight' => $lineH, 'indentation' => ['left' => 420, 'hanging' => 360], 'spaceAfter' => 60]
+                );
+            }
+            // Bullet list: - ... atau * ...
+            elseif (preg_match('/^[-•]\s+(.+)$/u', $unmarked, $mbul) || (preg_match('/^\*\s+(.+)$/u', $unmarked, $mbul) && !preg_match('/^\*[^*]+\*$/', $unmarked))) {
+                $this->addFormattedAcademicText(
+                    $section,
+                    '• ' . $this->formatAcademicMathText(trim($mbul[1])),
+                    ['name' => 'Times New Roman', 'size' => 12],
+                    ['alignment' => Jc::BOTH, 'lineHeight' => $lineH, 'indentation' => ['left' => 420, 'hanging' => 260], 'spaceAfter' => 60]
                 );
             }
             // Rumus Matematika / Persamaan Standalone (Center-aligned tanpa indentasi)
-            elseif ($this->isStandaloneFormula($unmarked)) {
-                $pStyle = ['alignment' => Jc::CENTER, 'lineHeight' => 1.5, 'indentation' => ['firstLine' => 0], 'spaceBefore' => 140, 'spaceAfter' => 140];
-                $section->addText($this->formatAcademicMathText($unmarked), ['name' => 'Times New Roman', 'size' => 12], $pStyle);
+            elseif ($this->isStandaloneFormula($headingCheck)) {
+                $pStyle = ['alignment' => Jc::CENTER, 'lineHeight' => $lineH, 'indentation' => ['firstLine' => 0], 'spaceBefore' => 140, 'spaceAfter' => 140];
+                $section->addText($this->formatAcademicMathText($headingCheck), ['name' => 'Times New Roman', 'size' => 12], $pStyle);
             }
-            // Paragraf biasa dengan standar indentasi skripsi 1.27 cm
+            // Paragraf biasa dengan standar indentasi skripsi 1.27 cm & dukungan *italic* istilah asing
             else {
-                $pStyle = ['alignment' => Jc::BOTH, 'lineHeight' => 1.5, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 80];
-                $section->addText($this->formatAcademicMathText($unmarked), ['name' => 'Times New Roman', 'size' => 12], $pStyle);
+                $pStyle = ['alignment' => Jc::BOTH, 'lineHeight' => $lineH, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 80];
+                $this->addFormattedAcademicText($section, $this->formatAcademicMathText($unmarked), ['name' => 'Times New Roman', 'size' => 12], $pStyle);
             }
         }
         $flushTable();
@@ -7027,46 +8728,93 @@ ATURAN REVISI (SANGAT KETAT):
             "2. Berdasarkan hasil pengujian hipotesis pada Bab IV, terbukti terdapat pengaruh dan hubungan yang signifikan antara variabel penelitian yang diteliti sesuai dengan arah hipotesis yang dirumuskan.\n" .
             "3. Temuan penelitian ini memperkuat landasan teoretis yang digunakan serta memberikan konfirmasi empiris mengenai dinamika variabel pada konteks subjek penelitian.\n\n" .
             "5.2 Saran\n" .
-            "1. Bagi Pihak Terkait: Disarankan untuk menjadikan temuan penelitian ini sebagai bahan evaluasi kebijakan dan pertimbangan praktis dalam pengelolaan alokasi waktu dan peningkatan prestasi belajar siswa.\n" .
-            "2. Bagi Peneliti Selanjutnya: Disarankan untuk memperluas populasi penelitian dan memasukkan variabel-variabel moderasi lainnya guna memperoleh gambaran yang lebih komprehensif.";
+            "1. Bagi Pihak Terkait: Disarankan untuk menjadikan temuan penelitian ini sebagai bahan evaluasi kebijakan dan pengembangan praktik operasional pada objek penelitian.\n" .
+            "2. Bagi Peneliti Selanjutnya: Disarankan untuk memperluas cakupan sampel penelitian dan mengeksplorasi variabel tambahan guna memperoleh gambaran empiris yang lebih komprehensif.";
     }
 
     private function extractInTextCitations(string $text): array
     {
         $citations = [];
-        // Format 1: Penulis (Tahun), termasuk 2-5 penulis seperti: Pongdatu, Lestari, dan Tasman (2023)
-        if (preg_match_all('/([A-Z][a-zA-Z\-]+(?:\s+et\s+al\.?|(?:,\s+[A-Z][a-zA-Z\-]+){0,4},?\s+(?:dan|&)\s+[A-Z][a-zA-Z\-]+)?)\s*\(((?:19|20)\d\d)\)/u', $text, $matches, PREG_SET_ORDER)) {
-            foreach ($matches as $m) {
-                $author = trim($m[1]);
-                $year = $m[2];
-                $firstAuthor = trim((string) preg_split('/[\s,]+/', $author)[0]);
-                if (!in_array(strtolower($firstAuthor), ['tabel', 'gambar', 'bab', 'lampiran', 'bagan', 'pasal', 'tahun', 'ayat'])) {
-                    $citations["{$author} ({$year})"] = true;
-                }
+        $skipWords = ['tabel', 'gambar', 'bab', 'lampiran', 'bagan', 'pasal', 'tahun', 'ayat', 'nomor', 'undang', 'peraturan', 'siklus', 'hipotesis'];
+
+        $addAuthorYear = static function (string $rawAuthor, string $rawYear) use (&$citations, $skipWords): void {
+            $author = trim((string) preg_replace('/^(?:menurut|berdasarkan|sejalan\s+dengan|oleh|dalam|see|cf\.?)\s+/iu', '', trim($rawAuthor)));
+            $author = trim($author, " \t\n\r\0\x0B,;:");
+            if ($author === '' || mb_strlen($author) < 2 || mb_strlen($author) > 85) {
+                return;
+            }
+            if (preg_match('/^[A-Z]{4,}$/', $author) && !in_array($author, ['WHO', 'BPS', 'OJK', 'BMKG', 'UNICEF', 'UNESCO'], true)) {
+                $author = mb_convert_case(mb_strtolower($author), MB_CASE_TITLE, 'UTF-8');
+            }
+            $author = (string) preg_replace('/\s+(?:dan|and)\s+/iu', ' & ', $author);
+            $author = (string) preg_replace('/\s+dkk\.?$/iu', ' et al.', $author);
+            $author = trim((string) preg_replace('/\s+/', ' ', $author));
+            $firstWord = strtolower((string) preg_replace('/[^a-zA-Z]/', '', (string) (preg_split('/[\s,]+/', $author)[0] ?? '')));
+            if ($firstWord === '' || in_array($firstWord, $skipWords, true)) {
+                return;
+            }
+            $year = substr(trim($rawYear), 0, 4);
+            $citations["{$author} ({$year})"] = true;
+        };
+
+        // Format 0: Sel Kolom "Peneliti & Tahun" pada Tabel Markdown Penelitian Terdahulu (mis. "| 1 | Nasution & Sriani, 2026 |" atau "| 1 | Putra et al., 2025 |")
+        if (preg_match_all('/\|\s*(?:\d+\s*\|\s*)?([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-]+(?:\s+(?:et\s+al\.?|dkk\.?|(?:&|dan|and)\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-]+))?),?\s+((?:19|20)\d{2})[a-z]?\s*\|/u', $text, $tblMatches, PREG_SET_ORDER)) {
+            foreach ($tblMatches as $tm) {
+                $addAuthorYear($tm[1], $tm[2]);
             }
         }
-        // Format 2: (Penulis, Tahun), termasuk multi-penulis seperti (Pongdatu, Lestari, & Tasman, 2023)
-        if (preg_match_all('/\(([A-Z][a-zA-Z\-]+(?:\s+et\s+al\.?|(?:,\s+[A-Z][a-zA-Z\-]+){0,4},?\s+(?:dan|&)\s+[A-Z][a-zA-Z\-]+)?),?\s*((?:19|20)\d\d)\)/u', $text, $matches, PREG_SET_ORDER)) {
+
+        // Format 1: Naratif "Penulis (2024)" / "Penulis et al. (2024a, hlm. 12)" / "O'Connor & Van Dijk (2025)"
+        if (preg_match_all('/([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-]+(?:\s+[A-ZÀ-Ÿa-z][a-zA-ZÀ-ÿ\'\-]+){0,3}(?:\s+(?:et\s+al\.?|dkk\.?)|(?:,\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-]+){0,4},?\s+(?:dan|and|&)\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-]+(?:\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-]+){0,2})?)\s*\(((?:19|20)\d{2})[a-z]?(?:[,:]\s*(?:hlm\.?|hal\.?|pp?\.?)?\s*\d+(?:[\-–]\d+)?)?\)/u', $text, $matches, PREG_SET_ORDER)) {
             foreach ($matches as $m) {
-                $author = trim($m[1]);
-                $year = $m[2];
-                $firstAuthor = trim((string) preg_split('/[\s,]+/', $author)[0]);
-                if (!in_array(strtolower($firstAuthor), ['tabel', 'gambar', 'bab', 'lampiran', 'bagan', 'pasal', 'tahun', 'ayat'])) {
-                    $citations["{$author} ({$year})"] = true;
-                }
+                $addAuthorYear($m[1], $m[2]);
             }
         }
-        // Format 3: Sitasi numerik IEEE ([1], [1, 2]) bila digunakan
-        if (preg_match_all('/\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/', $text, $numMatches)) {
-            foreach ($numMatches[1] as $group) {
-                foreach (explode(',', $group) as $n) {
-                    $num = trim($n);
-                    if ($num !== '' && (int) $num >= 1 && (int) $num <= 40) {
-                        $citations["[{$num}]"] = true;
+
+        // Format 2: Parentetikal tunggal & multi-sitasi "(Tomlinson, 2014; Marlina, 2019; Putra & Sari, 2024, hlm. 10)"
+        if (preg_match_all('/\(([^()]{4,240})\)/u', $text, $parenMatches)) {
+            foreach ($parenMatches[1] as $inside) {
+                if (preg_match('/^\d{1,2}(?:\s*[,\-–]\s*\d{1,2})*$/', trim($inside))) {
+                    // Format Vancouver numerik: (1), (1, 2), (1-3)
+                    foreach (preg_split('/\s*,\s*/', trim($inside)) ?: [] as $vPart) {
+                        if (preg_match('/^(\d{1,2})\s*[\-–]\s*(\d{1,2})$/', $vPart, $vr)) {
+                            for ($k = (int) $vr[1]; $k <= min((int) $vr[2], 50); $k++) {
+                                if ($k >= 1) $citations["({$k})"] = true;
+                            }
+                        } elseif (ctype_digit($vPart) && (int) $vPart >= 1 && (int) $vPart <= 50) {
+                            $citations["({$vPart})"] = true;
+                        }
+                    }
+                    continue;
+                }
+                if (!preg_match('/(?:19|20)\d{2}/', $inside)) {
+                    continue;
+                }
+                $segments = preg_split('/\s*;\s*/', $inside) ?: [$inside];
+                foreach ($segments as $seg) {
+                    if (preg_match('/^([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ\'\-\s,&\.]{1,80}?),?\s+((?:19|20)\d{2})[a-z]?(?:[,:]\s*(?:hlm\.?|hal\.?|pp?\.?)?\s*\d+(?:[\-–]\d+)?)?$/u', trim($seg), $ms)) {
+                        $addAuthorYear($ms[1], $ms[2]);
                     }
                 }
             }
         }
+
+        // Format 3: Sitasi numerik IEEE ([1], [1, 2], [1]-[3], [1-3])
+        if (preg_match_all('/\[(\d{1,2}(?:\s*[,\-–]\s*\d{1,2})*)\]/', $text, $numMatches)) {
+            foreach ($numMatches[1] as $group) {
+                foreach (preg_split('/\s*,\s*/', $group) ?: [] as $part) {
+                    $pTrim = trim($part);
+                    if (preg_match('/^(\d{1,2})\s*[\-–]\s*(\d{1,2})$/', $pTrim, $mr)) {
+                        for ($k = (int) $mr[1]; $k <= min((int) $mr[2], 50); $k++) {
+                            if ($k >= 1) $citations["[{$k}]"] = true;
+                        }
+                    } elseif ($pTrim !== '' && ctype_digit($pTrim) && (int) $pTrim >= 1 && (int) $pTrim <= 50) {
+                        $citations["[{$pTrim}]"] = true;
+                    }
+                }
+            }
+        }
+
         return array_keys($citations);
     }
 
@@ -7257,29 +9005,83 @@ ATURAN REVISI (SANGAT KETAT):
             $findingEn = "The empirical findings demonstrate that the implemented approach effectively addresses all research questions and provides verifiable evaluation outcomes.";
         }
 
-        $enBody = "This study aims to investigate, analyze, and resolve the empirical problems addressed in \"{$cleanJudul}\". Employing a structured research methodology{$samplePhraseEn}, this study systematically collects, processes, and evaluates empirical data. {$findingEn} Overall, the results offer both theoretical contributions and practical implications for the field of {$prodi}.";
+        $enJudul = self::translateAcademicIndonesianToEnglish($cleanJudul);
+        $enProdi = self::translateAcademicIndonesianToEnglish($prodi);
 
-        // Bangun Kata Kunci substantif dari judul (hindari kata umum/generik seperti "Modul", "Produk", "Lokal")
-        $stopKw = ['dan', 'atau', 'yang', 'pada', 'dalam', 'untuk', 'dengan', 'terhadap', 'menggunakan', 'melalui', 'studi', 'kasus', 'pengaruh', 'analisis', 'evaluasi', 'implementasi', 'penerapan', 'perancangan', 'pengembangan', 'berbasis', 'di', 'ke', 'dari', 'oleh', 'secara', 'modul', 'aplikasi', 'sistem', 'metode', 'algoritma', 'produk', 'lokal'];
-        $words = preg_split('/[\s,:;\-\(\)\/]+/u', $cleanJudul) ?: [];
+        $enBody = "This study aims to investigate, analyze, and resolve the empirical problems addressed in \"{$enJudul}\". Employing a structured research methodology{$samplePhraseEn}, this study systematically collects, processes, and evaluates empirical data. {$findingEn} Overall, the results offer both theoretical contributions and practical implications for the field of {$enProdi}.";
+
+        // Bangun Kata Kunci berupa Frasa Akademik Multi-Kata yang utuh & bermakna dari judul (bukan potongan kata tunggal seperti "Klasifikasi, Multikelas, Komentar")
+        $phrasePatterns = [
+            'klasifikasi multikelas' => ['Klasifikasi Multikelas', 'Multiclass Classification'],
+            'analisis sentimen' => ['Analisis Sentimen', 'Sentiment Analysis'],
+            'komentar tiktok' => ['Komentar TikTok', 'TikTok Comments'],
+            'produk kosmetik lokal' => ['Produk Kosmetik Lokal', 'Local Cosmetic Products'],
+            'naive bayes' => ['Naive Bayes', 'Naive Bayes'],
+            'random forest' => ['Random Forest', 'Random Forest'],
+            'support vector machine' => ['Support Vector Machine', 'Support Vector Machine'],
+            'machine learning' => ['Machine Learning', 'Machine Learning'],
+            'deep learning' => ['Deep Learning', 'Deep Learning'],
+            'tf-idf' => ['TF-IDF', 'TF-IDF'],
+            'aplikasi berbasis web' => ['Aplikasi Berbasis Web', 'Web-Based Application'],
+            'sistem pendukung keputusan' => ['Sistem Pendukung Keputusan', 'Decision Support System'],
+            'kualitas pelayanan' => ['Kualitas Pelayanan', 'Service Quality'],
+            'kepuasan pelanggan' => ['Kepuasan Pelanggan', 'Customer Satisfaction'],
+            'keputusan pembelian' => ['Keputusan Pembelian', 'Purchase Decision'],
+            'kinerja karyawan' => ['Kinerja Karyawan', 'Employee Performance'],
+            'hasil belajar' => ['Hasil Belajar', 'Learning Outcomes'],
+            'prestasi belajar' => ['Prestasi Belajar', 'Academic Achievement'],
+            'pneumonia komunitas' => ['Pneumonia Komunitas', 'Community-Acquired Pneumonia'],
+            'lama rawat inap' => ['Lama Rawat Inap', 'Length of Hospital Stay'],
+            'kuat tekan beton' => ['Kuat Tekan Beton', 'Concrete Compressive Strength'],
+            'perlindungan hukum' => ['Perlindungan Hukum', 'Legal Protection'],
+        ];
+        $jLowKw = mb_strtolower($cleanJudul);
         $kwList = [];
-        foreach ($words as $w) {
-            $wClean = trim($w);
-            if (mb_strlen($wClean) >= 4 && !in_array(mb_strtolower($wClean), $stopKw, true)) {
-                $kwList[] = $wClean;
+        $enKwList = [];
+        $consumedWords = [];
+        foreach ($phrasePatterns as $pat => [$idLbl, $enLbl]) {
+            if (str_contains($jLowKw, $pat)) {
+                $kwList[] = $idLbl;
+                $enKwList[] = $enLbl;
+                foreach (preg_split('/\s+/u', $pat) ?: [] as $cw) {
+                    $consumedWords[$cw] = true;
+                }
             }
-            if (count($kwList) >= 4) {
+            if (count($kwList) >= 5) {
                 break;
+            }
+        }
+        if (count($kwList) < 4) {
+            $stopKw = ['dan', 'atau', 'yang', 'pada', 'dalam', 'untuk', 'dengan', 'terhadap', 'menggunakan', 'melalui', 'studi', 'kasus', 'pengaruh', 'analisis', 'evaluasi', 'implementasi', 'penerapan', 'perancangan', 'pengembangan', 'berbasis', 'di', 'ke', 'dari', 'oleh', 'secara', 'modul', 'aplikasi', 'sistem', 'metode', 'algoritma', 'produk', 'lokal', 'sebagai'];
+            $words = preg_split('/[\s,:;\-\(\)\/]+/u', $cleanJudul) ?: [];
+            foreach ($words as $w) {
+                $wClean = trim($w);
+                $wLow = mb_strtolower($wClean);
+                if (mb_strlen($wClean) >= 4 && !in_array($wLow, $stopKw, true) && !isset($consumedWords[$wLow])) {
+                    $kwList[] = $wClean;
+                    $enKwList[] = rtrim(self::translateAcademicIndonesianToEnglish($wClean), ' ');
+                    $consumedWords[$wLow] = true;
+                }
+                if (count($kwList) >= 5) {
+                    break;
+                }
             }
         }
         if (empty($kwList)) {
             $kwList = [$prodi, 'Analisis Empiris'];
+            $enKwList = [$enProdi, 'Empirical Evaluation'];
         }
-        $keywordsId = implode(', ', array_unique(array_merge($kwList, [$prodi]))) . '.';
-        $keywordsEn = implode(', ', array_unique(array_merge($kwList, ['Empirical Evaluation']))) . '.';
+        if (count($kwList) < 4) {
+            $kwList[] = $prodi;
+            $enKwList[] = $enProdi;
+        }
+        $keywordsId = implode(', ', array_values(array_unique(array_filter($kwList)))) . '.';
+        $keywordsEn = implode(', ', array_values(array_unique(array_filter($enKwList)))) . '.';
 
         return [
             'judul' => $cleanJudul,
+            'en_judul' => $enJudul,
+            'en_prodi' => $enProdi,
             'id_body' => $idBody,
             'id_keywords' => $keywordsId,
             'en_body' => $enBody,
@@ -7290,7 +9092,8 @@ ATURAN REVISI (SANGAT KETAT):
     private function createPhpWordDocument($project, Request $request, ?string $logoPath = null, array $meta = [])
     {
         $this->docxFlowchartVmlMap = [];
-        $fontKey = strtolower(trim((string) $request->input('font_family', 'times')));
+        $expCfg = $this->resolveAcademicExportConfig($project, $request, $meta);
+        $fontKey = $expCfg['font_key'];
         $fontMap = [
             'times' => ['name' => 'Times New Roman', 'size' => 12.0],
             'arial' => ['name' => 'Arial', 'size' => 11.0],
@@ -7299,16 +9102,22 @@ ATURAN REVISI (SANGAT KETAT):
         $chosenFont = $fontMap[$fontKey] ?? $fontMap['times'];
         $this->docxFontName = $chosenFont['name'];
         $this->docxFontSize = $chosenFont['size'];
+        $this->docxLineHeight = $expCfg['line_spacing'];
+        $this->docxPageNumFormat = $expCfg['page_num_format'] ?? 'romawi_kecil_arab';
+        $pageNumPositionDocx = $expCfg['page_num_position'] ?? 'bawah_tengah';
+        $pageNumFormatDocx = $this->docxPageNumFormat;
 
         $phpWord = new PhpWord();
         Settings::setOutputEscapingEnabled(true);
         $phpWord->setDefaultFontName($this->docxFontName);
         $phpWord->setDefaultFontSize($this->docxFontSize);
 
-        $marginTop = (float) $request->input('margin_top', 4);
-        $marginLeft = (float) $request->input('margin_left', 4);
-        $marginBottom = (float) $request->input('margin_bottom', 3);
-        $marginRight = (float) $request->input('margin_right', 3);
+        $marginTop = $expCfg['margin_top'];
+        $marginLeft = $expCfg['margin_left'];
+        $marginBottom = $expCfg['margin_bottom'];
+        $marginRight = $expCfg['margin_right'];
+        $this->docxMarginLeftCm = $marginLeft;
+        $this->docxMarginRightCm = $marginRight;
 
         $tahap = strtolower((string) ($meta['tahap_pengerjaan'] ?? ''));
         $defaultJenis = str_contains($tahap, 'proposal') ? 'PROPOSAL SKRIPSI' : 'SKRIPSI';
@@ -7317,21 +9126,25 @@ ATURAN REVISI (SANGAT KETAT):
         $npm = $request->input('npm') ?: ($meta['nim'] ?? '');
         $kampus = $request->input('kampus') ?: ($meta['kampus'] ?? 'UNIVERSITAS');
         $fakultas = $this->formatFacultyLabel((string) ($request->input('fakultas') ?: ($meta['fakultas'] ?? '')));
+        $prodiSentence = $expCfg['prodi_sentence'] ?: $project->prodi;
+        $kampusSentence = $expCfg['kampus_sentence'] ?: $kampus;
+        $kotaPlace = $expCfg['kota'];
         $jenisDokumen = strtoupper($request->input('jenis_dokumen', $defaultJenis));
         $isProposal = str_contains($jenisDokumen, 'PROPOSAL');
         $tglFullIndo = $this->formatIndonesianDate('full');
         $tglBulanIndo = $this->formatIndonesianDate('month_year');
 
         $phpWord->setDefaultParagraphStyle([
-            'lineHeight' => 1.5,
+            'lineHeight' => $this->docxLineHeight,
             'spaceAfter' => Converter::pointToTwip(0),
         ]);
 
         $phpWord->addTitleStyle(1, ['name' => 'Times New Roman', 'size' => 14, 'bold' => true], ['alignment' => Jc::CENTER, 'lineHeight' => 1.25, 'spaceBefore' => 0, 'spaceAfter' => 240, 'indentation' => ['firstLine' => 0]]);
-        $phpWord->addTitleStyle(2, ['name' => 'Times New Roman', 'size' => 12, 'bold' => true], ['alignment' => Jc::LEFT, 'lineHeight' => 1.5, 'spaceBefore' => 160, 'spaceAfter' => 80, 'keepNext' => true, 'indentation' => ['firstLine' => 0]]);
-        $phpWord->addTitleStyle(3, ['name' => 'Times New Roman', 'size' => 12, 'bold' => true], ['alignment' => Jc::LEFT, 'lineHeight' => 1.5, 'spaceBefore' => 100, 'spaceAfter' => 60, 'keepNext' => true, 'indentation' => ['firstLine' => 0]]);
+        $phpWord->addTitleStyle(2, ['name' => 'Times New Roman', 'size' => 12, 'bold' => true], ['alignment' => Jc::LEFT, 'lineHeight' => $this->docxLineHeight, 'spaceBefore' => 160, 'spaceAfter' => 80, 'keepNext' => true, 'indentation' => ['firstLine' => 0]]);
+        $phpWord->addTitleStyle(3, ['name' => 'Times New Roman', 'size' => 12, 'bold' => true], ['alignment' => Jc::LEFT, 'lineHeight' => $this->docxLineHeight, 'spaceBefore' => 100, 'spaceAfter' => 60, 'keepNext' => true, 'indentation' => ['firstLine' => 0]]);
 
         $baseSectionStyle = [
+            'breakType' => 'nextPage',
             'pageSizeW' => Converter::cmToTwip(21.0),
             'pageSizeH' => Converter::cmToTwip(29.7),
             'marginTop' => Converter::cmToTwip($marginTop),
@@ -7356,8 +9169,8 @@ ATURAN REVISI (SANGAT KETAT):
         $coverSection->addText(strtoupper($cleanJudulMaster), $bold14, $center);
         $coverSection->addTextBreak(1);
         $subCoverText = $isProposal
-            ? "Diajukan untuk Memenuhi Persyaratan Seminar Proposal Skripsi pada Program Studi " . $project->prodi
-            : "Diajukan sebagai Salah Satu Syarat untuk Memperoleh Gelar Sarjana pada Program Studi " . $project->prodi;
+            ? "Diajukan untuk Memenuhi Persyaratan Seminar Proposal Skripsi pada Program Studi " . $prodiSentence
+            : "Diajukan sebagai Salah Satu Syarat untuk Memperoleh Gelar Sarjana pada Program Studi " . $prodiSentence;
         $coverSection->addText($subCoverText, ['size' => 11, 'name' => 'Times New Roman'], $center);
         $coverSection->addTextBreak(2);
 
@@ -7407,14 +9220,15 @@ ATURAN REVISI (SANGAT KETAT):
         $coverSection->addText(date('Y'), $bold14, $center);
 
         // =====================================================================
-        // SECTION 2: BAGIAN DEPAN — NOMOR HALAMAN ROMAWI KECIL (ii, iii, iv, ...)
+        // SECTION 2: BAGIAN DEPAN — NOMOR HALAMAN SESUAI PILIHAN KAMPUS MAHASISWA
         // =====================================================================
         $frontStyle = array_merge($baseSectionStyle, [
             'pageNumberingStart' => 2,
         ]);
         $section = $phpWord->addSection($frontStyle);
+        $frontAlignDocx = ($pageNumPositionDocx === 'bawah_kanan') ? Jc::RIGHT : Jc::CENTER;
         $frontFooter = $section->addFooter();
-        $frontFooter->addPreserveText('{PAGE}', ['name' => 'Times New Roman', 'size' => 11, 'color' => '000000'], ['alignment' => Jc::CENTER]);
+        $frontFooter->addPreserveText('{PAGE}', ['name' => 'Times New Roman', 'size' => 11, 'color' => '000000'], ['alignment' => $frontAlignDocx]);
 
         // --- LEMBAR PERSETUJUAN (PROPOSAL) / PENGESAHAN (SKRIPSI) ---
         $section->addTitle($isProposal ? "LEMBAR PERSETUJUAN PROPOSAL" : "LEMBAR PENGESAHAN", 1);
@@ -7423,8 +9237,8 @@ ATURAN REVISI (SANGAT KETAT):
         $section->addText("Disusun Oleh: " . strtoupper($nama) . ($npm ? " (NIM: " . $npm . ")" : ""), ['size' => 11], $center);
         $section->addTextBreak(1);
         $pengesahanBody = $isProposal
-            ? "Proposal skripsi ini telah diperiksa dan disetujui oleh Dosen Pembimbing untuk diseminarkan pada Seminar Proposal Penelitian Program Studi " . $project->prodi . ($fakultas ? ", " . $fakultas : "") . ($kampus ? ", " . $kampus : "") . "."
-            : "Telah diuji dan dipertahankan di hadapan Tim Dewan Penguji Ujian Skripsi pada Program Studi " . $project->prodi . ($fakultas ? ", " . $fakultas : "") . ($kampus ? ", " . $kampus : "") . ", dan dinyatakan telah memenuhi seluruh persyaratan akademik kelulusan.";
+            ? "Proposal skripsi ini telah diperiksa dan disetujui oleh Dosen Pembimbing untuk diseminarkan pada Seminar Proposal Penelitian Program Studi " . $prodiSentence . ($fakultas ? ", " . $fakultas : "") . ($kampusSentence ? ", " . $kampusSentence : "") . "."
+            : "Telah diuji dan dipertahankan di hadapan Tim Dewan Penguji Ujian Skripsi pada Program Studi " . $prodiSentence . ($fakultas ? ", " . $fakultas : "") . ($kampusSentence ? ", " . $kampusSentence : "") . ", dan dinyatakan telah memenuhi seluruh persyaratan akademik kelulusan.";
         $section->addText(
             $pengesahanBody,
             ['name' => 'Times New Roman', 'size' => 11.5],
@@ -7432,26 +9246,33 @@ ATURAN REVISI (SANGAT KETAT):
         );
         $section->addTextBreak(1);
 
+        $sigLine1 = $expCfg['dospem_1'] !== '' ? $expCfg['dospem_1'] : "( __________________________ )";
+        $nipLine1 = "NIP/NIDN. " . ($expCfg['nip_1'] ?: '');
+        $sigLine2 = $expCfg['dospem_2'] !== '' ? $expCfg['dospem_2'] : "( __________________________ )";
+        $nipLine2 = "NIP/NIDN. " . ($expCfg['nip_2'] ?: '');
+        $sigKaprodi = $expCfg['kaprodi'] !== '' ? $expCfg['kaprodi'] : "( __________________________ )";
+        $nipLineKaprodi = "NIP/NIDN. " . ($expCfg['nip_kaprodi'] ?: '');
+
         $sigTable = $section->addTable(['alignment' => Jc::CENTER, 'borderSize' => 0, 'borderColor' => 'FFFFFF']);
         $sigRow = $sigTable->addRow();
         $cell1 = $sigRow->addCell(Converter::cmToTwip(7.0));
         $cell1->addText("Dosen Pembimbing I", ['size' => 11], $center);
         $cell1->addTextBreak(3);
-        $cell1->addText("( __________________________ )", ['size' => 11], $center);
-        $cell1->addText("NIP/NIDN.", ['size' => 9.5, 'color' => '555555'], $center);
+        $cell1->addText($sigLine1, ['size' => 11, 'bold' => $expCfg['dospem_1'] !== '', 'underline' => $expCfg['dospem_1'] !== '' ? 'single' : 'none'], $center);
+        $cell1->addText(trim($nipLine1), ['size' => 9.5, 'color' => '333333'], $center);
 
         $cell2 = $sigRow->addCell(Converter::cmToTwip(7.0));
         $cell2->addText("Dosen Pembimbing II", ['size' => 11], $center);
         $cell2->addTextBreak(3);
-        $cell2->addText("( __________________________ )", ['size' => 11], $center);
-        $cell2->addText("NIP/NIDN.", ['size' => 9.5, 'color' => '555555'], $center);
+        $cell2->addText($sigLine2, ['size' => 11, 'bold' => $expCfg['dospem_2'] !== '', 'underline' => $expCfg['dospem_2'] !== '' ? 'single' : 'none'], $center);
+        $cell2->addText(trim($nipLine2), ['size' => 9.5, 'color' => '333333'], $center);
 
         $section->addTextBreak(2);
         $section->addText("Mengetahui,", ['size' => 11], $center);
-        $section->addText("Ketua Program Studi " . $project->prodi, ['size' => 11], $center);
+        $section->addText("Ketua Program Studi " . $prodiSentence, ['size' => 11], $center);
         $section->addTextBreak(3);
-        $section->addText("( __________________________ )", ['size' => 11], $center);
-        $section->addText("NIP/NIDN.", ['size' => 9.5, 'color' => '555555'], $center);
+        $section->addText($sigKaprodi, ['size' => 11, 'bold' => $expCfg['kaprodi'] !== '', 'underline' => $expCfg['kaprodi'] !== '' ? 'single' : 'none'], $center);
+        $section->addText(trim($nipLineKaprodi), ['size' => 9.5, 'color' => '333333'], $center);
 
         // Hanya SKRIPSI LENGKAP yang mencantumkan Surat Pernyataan Keaslian & Abstrak Hasil
         if (!$isProposal) {
@@ -7463,7 +9284,7 @@ ATURAN REVISI (SANGAT KETAT):
             $idRows = [
                 ['Nama Mahasiswa', $nama, true],
                 ['NIM / NPM', $npm ?: '-', false],
-                ['Program Studi', $project->prodi, false],
+                ['Program Studi', $prodiSentence, false],
             ];
             if (!empty($fakultas)) {
                 $idRows[] = ['Fakultas', $fakultas, false];
@@ -7484,7 +9305,8 @@ ATURAN REVISI (SANGAT KETAT):
                 ['name' => 'Times New Roman', 'size' => 11.5],
                 ['alignment' => Jc::BOTH, 'lineHeight' => 1.5, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 200]
             );
-            $section->addText(($kampus ? $kampus . ", " : "") . $tglFullIndo, ['size' => 11.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.25]);
+            $datePlaceFull = ($kotaPlace !== '' ? $kotaPlace . ', ' : '') . $tglFullIndo;
+            $section->addText($datePlaceFull, ['size' => 11.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.25]);
             $section->addText("Yang membuat pernyataan,", ['size' => 11.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.25]);
             $section->addText("[ Materai Rp 10.000 ]", ['size' => 8.5, 'color' => '666666'], ['alignment' => Jc::RIGHT, 'spaceBefore' => 120, 'spaceAfter' => 120]);
             $section->addTextBreak(1);
@@ -7493,37 +9315,41 @@ ATURAN REVISI (SANGAT KETAT):
 
             $abstrakData = $this->buildDynamicAbstrakData($project);
             $cleanJudulDoc = $abstrakData['judul'];
+            $enJudulDoc = $abstrakData['en_judul'] ?? $cleanJudulDoc;
+            $enProdiDoc = $abstrakData['en_prodi'] ?? $prodiSentence;
+            $finalAbstrakIdBody = $expCfg['edited_abstrak_id'] !== '' ? $expCfg['edited_abstrak_id'] : $abstrakData['id_body'];
+            $finalAbstractEnBody = $expCfg['edited_abstract_en'] !== '' ? $expCfg['edited_abstract_en'] : $abstrakData['en_body'];
 
             $section->addPageBreak();
             // --- ABSTRAK (BAHASA INDONESIA — STANDAR 1 SPASI) ---
             $section->addTitle("ABSTRAK", 1);
             $section->addText(strtoupper($cleanJudulDoc), $bold12, $center);
             $section->addText("Oleh: " . $nama . ($npm ? " (NIM: " . $npm . ")" : ""), ['size' => 11], $center);
-            $section->addText("Program Studi " . $project->prodi . ($kampus ? ", " . $kampus : ""), ['size' => 10.5, 'color' => '333333'], $center);
+            $section->addText("Program Studi " . $prodiSentence . ($kampusSentence ? ", " . $kampusSentence : ""), ['size' => 10.5, 'color' => '333333'], $center);
             $section->addTextBreak(1);
             $section->addText(
-                $abstrakData['id_body'],
+                $finalAbstrakIdBody,
                 ['name' => 'Times New Roman', 'size' => 11.5],
                 ['alignment' => Jc::BOTH, 'lineHeight' => 1.0, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 140]
             );
             $section->addText("Kata Kunci: " . $abstrakData['id_keywords'], ['bold' => true, 'size' => 11], ['alignment' => Jc::BOTH, 'lineHeight' => 1.0, 'indentation' => ['firstLine' => 0]]);
 
             $section->addPageBreak();
-            // --- ABSTRACT (ENGLISH — STANDAR 1 SPASI ITALIC) ---
+            // --- ABSTRACT (ENGLISH — STANDAR 1 SPASI ITALIC & TERJEMAHAN JUDUL/PRODI/KEYWORDS INGGRIS) ---
             $section->addTitle("ABSTRACT", 1);
-            $section->addText(strtoupper($cleanJudulDoc), ['bold' => true, 'italic' => true, 'size' => 12], $center);
+            $section->addText(strtoupper($enJudulDoc), ['bold' => true, 'italic' => true, 'size' => 12], $center);
             $section->addText("By: " . $nama . ($npm ? " (Student ID: " . $npm . ")" : ""), ['italic' => true, 'size' => 11], $center);
-            $section->addText("Department of " . $project->prodi . ($kampus ? ", " . $kampus : ""), ['italic' => true, 'size' => 10.5, 'color' => '333333'], $center);
+            $section->addText("Department of " . $enProdiDoc . ($kampusSentence ? ", " . $kampusSentence : ""), ['italic' => true, 'size' => 10.5, 'color' => '333333'], $center);
             $section->addTextBreak(1);
             $section->addText(
-                $abstrakData['en_body'],
+                $finalAbstractEnBody,
                 ['name' => 'Times New Roman', 'italic' => true, 'size' => 11.5],
                 ['alignment' => Jc::BOTH, 'lineHeight' => 1.0, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 140]
             );
             $section->addText("Keywords: " . $abstrakData['en_keywords'], ['bold' => true, 'italic' => true, 'size' => 11], ['alignment' => Jc::BOTH, 'lineHeight' => 1.0, 'indentation' => ['firstLine' => 0]]);
         }
 
-        // --- KATA PENGANTAR (STANDAR 9 POIN PERGURUAN TINGGI INDONESIA — 1:1 DENGAN PREVIEW & PDF) ---
+        // --- KATA PENGANTAR (STANDAR 9 POIN — MUAT RAPI 1 HALAMAN ROMAWI TANPA TUMPAH 2 BARIS & TANPA PLACEHOLDER "(KOTA)") ---
         $cleanJudulKp = rtrim(trim((string) $project->judul), '. ');
         $docKindLower = strtolower($jenisDokumen);
         $fakultasKp = $fakultas ?: 'Fakultas terkait';
@@ -7533,30 +9359,35 @@ ATURAN REVISI (SANGAT KETAT):
             ? "diajukan sebagai salah satu persyaratan Seminar Proposal Skripsi pada Program Studi "
             : "dimaksudkan untuk memenuhi salah satu syarat memperoleh gelar Sarjana pada Program Studi ";
         $kpFont = ['name' => 'Times New Roman', 'size' => 10.5];
-        $kpPara = ['alignment' => Jc::BOTH, 'lineHeight' => 1.3, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 55];
+        $kpPara = ['alignment' => Jc::BOTH, 'lineHeight' => 1.2, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 36];
         $section->addText(
             "Dengan memanjatkan puji syukur ke hadirat Tuhan Yang Maha Esa, yang telah melimpahkan rahmat dan hidayah-Nya, penulis dapat menyelesaikan penyusunan {$docKindLower} dengan judul \"{$cleanJudulKp}\".",
             $kpFont,
             $kpPara
         );
         $section->addText(
-            "Penulisan {$docKindLower} ini {$kpSyarat}{$project->prodi}" . ($fakultas ? ", {$fakultas}" : "") . ($kampus ? ", {$kampus}" : "") . ". Penulis berharap hasil penelitian ini dapat memperkaya kajian ilmiah pada bidang yang diteliti serta menjadi bahan pertimbangan bagi pihak-pihak yang terkait dengan permasalahan penelitian.",
+            "Penulisan {$docKindLower} ini {$kpSyarat}{$prodiSentence}" . ($fakultas ? ", {$fakultas}" : "") . ($kampusSentence ? ", {$kampusSentence}" : "") . ". Penulis berharap hasil penelitian ini dapat memperkaya kajian ilmiah pada bidang yang diteliti serta menjadi bahan pertimbangan bagi pihak-pihak yang terkait dengan permasalahan penelitian.",
             $kpFont,
             $kpPara
         );
         $section->addText(
             "Penyelesaian {$docKindLower} ini tidak terlepas dari peran serta berbagai pihak. Oleh sebab itu, pada kesempatan yang baik ini penulis menyampaikan terima kasih dan penghargaan yang setinggi-tingginya kepada:",
             $kpFont,
-            ['alignment' => Jc::BOTH, 'lineHeight' => 1.3, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 45]
+            ['alignment' => Jc::BOTH, 'lineHeight' => 1.2, 'indentation' => ['firstLine' => 720], 'spaceAfter' => 28]
         );
+        $rektorGreet = $expCfg['rektor'] !== '' ? "Bapak/Ibu {$expCfg['rektor']}, selaku Rektor {$kampusSentence}" : "Bapak/Ibu Rektor {$kampusSentence}";
+        $dekanGreet = $expCfg['dekan'] !== '' ? "Bapak/Ibu {$expCfg['dekan']}, selaku Dekan {$fakultasKp}" : "Bapak/Ibu Dekan {$fakultasKp}";
+        $kaprodiGreet = $expCfg['kaprodi'] !== '' ? "Bapak/Ibu {$expCfg['kaprodi']}, selaku Ketua Program Studi {$prodiSentence}" : "Bapak/Ibu Ketua Program Studi {$prodiSentence}";
+        $dospemNames = implode(' dan ', array_filter([$expCfg['dospem_1'], $expCfg['dospem_2']]));
+        $dospemGreet = $dospemNames !== '' ? "Bapak/Ibu {$dospemNames}, selaku Dosen Pembimbing" : "Bapak/Ibu Dosen Pembimbing";
         $kpItems = [
-            "1. Bapak/Ibu (Nama Rektor), selaku Rektor {$kampus} yang telah memberikan kesempatan kepada penulis untuk menempuh pendidikan;",
-            "2. Bapak/Ibu (Nama Dekan), selaku Dekan {$fakultasKp} yang telah memberikan fasilitas dan kemudahan selama perkuliahan;",
-            "3. Bapak/Ibu (Nama Ketua Program Studi), selaku Ketua Program Studi {$project->prodi} yang telah memberikan arahan dan dukungan akademik;",
-            "4. Bapak/Ibu (Nama Dosen Pembimbing), selaku Dosen Pembimbing yang telah memberikan bimbingan, koreksi, dan motivasi sejak penyusunan proposal hingga terselesaikannya {$docKindLower} ini;",
-            "5. Bapak/Ibu (Nama Dosen Pembimbing Akademik), selaku Dosen Pembimbing Akademik yang telah mendampingi penulis selama masa studi;",
+            "1. {$rektorGreet} yang telah memberikan kesempatan kepada penulis untuk menempuh pendidikan;",
+            "2. {$dekanGreet} yang telah memberikan fasilitas dan kemudahan selama perkuliahan;",
+            "3. {$kaprodiGreet} yang telah memberikan arahan dan dukungan akademik;",
+            "4. {$dospemGreet} yang telah memberikan bimbingan, koreksi, dan motivasi sejak penyusunan proposal hingga terselesaikannya {$docKindLower} ini;",
+            "5. Bapak/Ibu Dosen Pembimbing Akademik yang telah mendampingi penulis selama masa studi;",
             "6. Bapak/Ibu Dosen Penguji yang telah memberikan masukan berharga bagi penyempurnaan {$docKindLower} ini;",
-            "7. Seluruh dosen dan tenaga kependidikan {$fakultasKp} {$kampus} atas ilmu dan pelayanan yang telah diberikan;",
+            "7. Seluruh dosen dan tenaga kependidikan {$fakultasKp} {$kampusSentence} atas ilmu dan pelayanan yang telah diberikan;",
             "8. Orang tua tercinta yang dengan tulus senantiasa mendoakan, membimbing, dan mendukung penulis dalam setiap langkah;",
             "9. Saudara, sahabat, serta rekan-rekan yang telah memberikan bantuan dan dorongan semangat selama proses penyusunan {$docKindLower} ini.",
         ];
@@ -7564,18 +9395,18 @@ ATURAN REVISI (SANGAT KETAT):
             $section->addText(
                 $kpItem,
                 ['name' => 'Times New Roman', 'size' => 10.5],
-                ['alignment' => Jc::BOTH, 'lineHeight' => 1.25, 'indentation' => ['left' => 420, 'hanging' => 300], 'spaceAfter' => 25]
+                ['alignment' => Jc::BOTH, 'lineHeight' => 1.16, 'indentation' => ['left' => 420, 'hanging' => 300], 'spaceAfter' => 16]
             );
         }
         $section->addText(
             "Semoga Tuhan Yang Maha Esa membalas segala kebaikan dan bantuan yang telah diberikan dengan pahala yang setimpal. Penulis menyadari sepenuhnya bahwa {$docKindLower} ini masih memiliki kekurangan. Oleh karena itu, kritik dan saran yang bersifat membangun sangat penulis harapkan demi penyempurnaan penelitian selanjutnya.",
             $kpFont,
-            ['alignment' => Jc::BOTH, 'lineHeight' => 1.3, 'indentation' => ['firstLine' => 720], 'spaceBefore' => 45, 'spaceAfter' => 100]
+            ['alignment' => Jc::BOTH, 'lineHeight' => 1.2, 'indentation' => ['firstLine' => 720], 'spaceBefore' => 28, 'spaceAfter' => 65]
         );
-        $section->addText("(Kota), " . $tglBulanIndo, ['name' => 'Times New Roman', 'size' => 10.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.2, 'spaceAfter' => 0]);
-        $section->addText("Penulis,", ['name' => 'Times New Roman', 'size' => 10.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.2, 'spaceAfter' => 0]);
-        $section->addTextBreak(1);
-        $section->addText(strtoupper($nama), ['bold' => true, 'name' => 'Times New Roman', 'size' => 10.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.2]);
+        $kpDateLine = ($kotaPlace !== '' ? $kotaPlace . ', ' : '') . $tglBulanIndo;
+        $section->addText($kpDateLine, ['name' => 'Times New Roman', 'size' => 10.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.15, 'spaceAfter' => 0, 'keepNext' => true]);
+        $section->addText("Penulis,", ['name' => 'Times New Roman', 'size' => 10.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.15, 'spaceAfter' => 240, 'keepNext' => true]);
+        $section->addText(strtoupper($nama), ['bold' => true, 'name' => 'Times New Roman', 'size' => 10.5], ['alignment' => Jc::RIGHT, 'lineHeight' => 1.15]);
 
         // --- DAFTAR ISI RAPI (DOT LEADER TAB STOP) ---
         $section->addPageBreak();
@@ -7663,6 +9494,38 @@ ATURAN REVISI (SANGAT KETAT):
 
         $nums = ['bab1' => 'I', 'bab2' => 'II', 'bab3' => 'III', 'bab4' => 'IV', 'bab5' => 'V'];
         $isFirstMainSection = true;
+        $useDiffFirstPageDocx = in_array($pageNumPositionDocx, [
+            'awal_bawah_lanjutan_kanan_atas',
+            'awal_tanpa_lanjutan_bawah_tengah',
+            'awal_tanpa_lanjutan_kanan_atas',
+        ], true);
+        $attachMainPageNumberingDocx = function ($sec) use ($pageNumPositionDocx): void {
+            $pgFont = ['name' => 'Times New Roman', 'size' => 11, 'color' => '000000'];
+            if ($pageNumPositionDocx === 'awal_bawah_lanjutan_kanan_atas') {
+                $firstFtr = $sec->addFooter(\PhpOffice\PhpWord\Element\Footer::FIRST);
+                $firstFtr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::CENTER]);
+                $contHdr = $sec->addHeader(\PhpOffice\PhpWord\Element\Header::AUTO);
+                $contHdr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::RIGHT]);
+            } elseif ($pageNumPositionDocx === 'bawah_kanan') {
+                $ftr = $sec->addFooter();
+                $ftr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::RIGHT]);
+            } elseif ($pageNumPositionDocx === 'kanan_atas') {
+                $hdr = $sec->addHeader();
+                $hdr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::RIGHT]);
+            } elseif ($pageNumPositionDocx === 'awal_tanpa_lanjutan_bawah_tengah') {
+                $sec->addFooter(\PhpOffice\PhpWord\Element\Footer::FIRST);
+                $contFtr = $sec->addFooter(\PhpOffice\PhpWord\Element\Footer::AUTO);
+                $contFtr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::CENTER]);
+            } elseif ($pageNumPositionDocx === 'awal_tanpa_lanjutan_kanan_atas') {
+                $sec->addHeader(\PhpOffice\PhpWord\Element\Header::FIRST);
+                $contHdr = $sec->addHeader(\PhpOffice\PhpWord\Element\Header::AUTO);
+                $contHdr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::RIGHT]);
+            } else {
+                // Default Kampus Sulsel / Umum Nasional: Bawah Tengah di Semua Halaman
+                $ftr = $sec->addFooter();
+                $ftr->addPreserveText('{PAGE}', $pgFont, ['alignment' => Jc::CENTER]);
+            }
+        };
 
         foreach ($chapters as $k => $v) {
             if ($htmlContent = $project->{$k . '_content'}) {
@@ -7673,18 +9536,20 @@ ATURAN REVISI (SANGAT KETAT):
                     continue;
                 }
                 $chapStyle = $baseSectionStyle;
+                if ($useDiffFirstPageDocx) {
+                    $chapStyle['differentFirstPageHeaderFooter'] = true;
+                }
                 if ($isFirstMainSection) {
-                    $chapStyle['pageNumberingStart'] = 1;
+                    if ($pageNumFormatDocx !== 'arab_semua') {
+                        $chapStyle['pageNumberingStart'] = 1;
+                    }
                     $isFirstMainSection = false;
                 }
                 $section = $phpWord->addSection($chapStyle);
+                $attachMainPageNumberingDocx($section);
 
-                // Penomoran Halaman Konsisten (Tengah Bawah di semua halaman, seragam dengan Preview & PDF)
-                $chFooter = $section->addFooter();
-                $chFooter->addPreserveText('{PAGE}', ['name' => 'Times New Roman', 'size' => 11, 'color' => '000000'], ['alignment' => Jc::CENTER]);
-
-                // Judul BAB 2 baris resmi standar skripsi Indonesia (BAB I \n PENDAHULUAN)
-                $section->addTitle("BAB " . $nums[$k] . "\n" . strtoupper($v), 1);
+                // Judul BAB 2 baris resmi standar skripsi Indonesia (BAB I <w:br/> PENDAHULUAN)
+                $section->addTitle("BAB " . $nums[$k] . "[[HEADING_BR]]" . strtoupper($v), 1);
 
                 $this->parseAndAddContent($section, $htmlContent, $project);
             }
@@ -7693,27 +9558,43 @@ ATURAN REVISI (SANGAT KETAT):
         $dpContent = trim($project->daftar_pustaka ?? '');
         if (!empty($dpContent)) {
             $dpStyle = $baseSectionStyle;
+            if ($useDiffFirstPageDocx) {
+                $dpStyle['differentFirstPageHeaderFooter'] = true;
+            }
             if ($isFirstMainSection) {
-                $dpStyle['pageNumberingStart'] = 1;
+                if ($pageNumFormatDocx !== 'arab_semua') {
+                    $dpStyle['pageNumberingStart'] = 1;
+                }
+                $isFirstMainSection = false;
             }
             $section = $phpWord->addSection($dpStyle);
-            $dpFooter = $section->addFooter();
-            $dpFooter->addPreserveText('{PAGE}', ['name' => 'Times New Roman', 'size' => 11, 'color' => '000000'], ['alignment' => Jc::CENTER]);
+            $attachMainPageNumberingDocx($section);
 
             $section->addTitle("DAFTAR PUSTAKA", 1);
             $refs = explode("\n", str_replace(["\r\n", "\r"], "\n", $dpContent));
             foreach ($refs as $ref) {
                 $trimRef = trim($ref);
                 if ($trimRef !== '') {
-                    // Standar APA 7th Skripsi: spasi 1,0 di dalam 1 entri, jarak antar entri 8pt, hanging indent 1,27 cm + LINK DOI/URL BISA DIKLIK
+                    $trimRef = (string) preg_replace_callback('/^([A-Z]{3,})(,\s+[A-Z]\.)/u', function ($mCap) {
+                        if (in_array($mCap[1], ['WHO', 'BPS', 'OJK', 'BMKG', 'BPOM', 'BPJS', 'IEEE', 'UNICEF', 'UNESCO', 'APJII', 'ASEAN'], true)) {
+                            return $mCap[0];
+                        }
+                        return mb_convert_case(mb_strtolower($mCap[1], 'UTF-8'), MB_CASE_TITLE, 'UTF-8') . $mCap[2];
+                    }, $trimRef);
+                    if (!str_contains($trimRef, '*') && preg_match('/^(.+?\((?:19|20)\d{2}[a-z]?\)\.\s+[^.?!]{8,240}\.\s+)([^.,\d]{4,95}),\s*(\d{1,4})(\([^)]+\))?(.*)$/u', $trimRef, $jm)) {
+                        $trimRef = $jm[1] . '*' . trim($jm[2]) . '*, *' . $jm[3] . '*' . ($jm[4] ?? '') . ($jm[5] ?? '');
+                    }
+                    // Standar APA 7th Skripsi: spasi 1,0 di dalam 1 entri, jarak antar entri 8pt, hanging indent 1,27 cm + ITALIC JURNAL + LINK DOI/URL BISA DIKLIK
                     $dpParaStyle = ['alignment' => Jc::BOTH, 'lineHeight' => 1.0, 'indentation' => ['left' => 720, 'hanging' => 720], 'spaceBefore' => 0, 'spaceAfter' => 140];
                     $textRun = $section->addTextRun($dpParaStyle);
-                    $tokens = preg_split('/(https?:\/\/[^\s<>"]+|\bdoi:\s*10\.\d{4,9}\/[^\s<>"]+)/i', $trimRef, -1, PREG_SPLIT_DELIM_CAPTURE);
+                    $tokens = preg_split('/(https?:\/\/[^\s<>"]+|\bdoi:\s*10\.\d{4,9}\/[^\s<>"]+|\*[^*\n]+?\*)/iu', $trimRef, -1, PREG_SPLIT_DELIM_CAPTURE);
                     foreach ($tokens as $tok) {
                         if ($tok === '') {
                             continue;
                         }
-                        if (preg_match('/^https?:\/\//i', $tok)) {
+                        if (str_starts_with($tok, '*') && str_ends_with($tok, '*') && mb_strlen($tok) > 2) {
+                            $textRun->addText(mb_substr($tok, 1, -1), ['name' => 'Times New Roman', 'size' => 12, 'italic' => true]);
+                        } elseif (preg_match('/^https?:\/\//i', $tok)) {
                             $cleanUrl = $tok;
                             $trail = '';
                             while (preg_match('/[\.,;\)\]]$/', $cleanUrl, $tm)) {
@@ -7748,12 +9629,14 @@ ATURAN REVISI (SANGAT KETAT):
         // =====================================================================
         if (!empty($lampiransDocx)) {
             $lmpStyle = $baseSectionStyle;
-            if ($isFirstMainSection) {
+            if ($useDiffFirstPageDocx) {
+                $lmpStyle['differentFirstPageHeaderFooter'] = true;
+            }
+            if ($isFirstMainSection && $pageNumFormatDocx !== 'arab_semua') {
                 $lmpStyle['pageNumberingStart'] = 1;
             }
             $section = $phpWord->addSection($lmpStyle);
-            $lmpFooter = $section->addFooter();
-            $lmpFooter->addPreserveText('{PAGE}', ['name' => 'Times New Roman', 'size' => 11, 'color' => '000000'], ['alignment' => Jc::CENTER]);
+            $attachMainPageNumberingDocx($section);
 
             $section->addTitle("LAMPIRAN", 1);
 
@@ -7828,11 +9711,6 @@ ATURAN REVISI (SANGAT KETAT):
                 if (empty($meta[$field]) && !empty($defaultIdentity[$field])) {
                     $meta[$field] = $defaultIdentity[$field];
                 }
-            }
-
-            if (!empty($project->bab4_content) && (empty($project->bab5_content) || strlen(trim(strip_tags($project->bab5_content))) < 120)) {
-                $project->bab5_content = $this->buildDefaultBab5Content($project);
-                $project->save();
             }
 
             $hasMathUpdate = false;
@@ -7915,8 +9793,25 @@ ATURAN REVISI (SANGAT KETAT):
                         return $m[0];
                     }, $docXml);
 
-                    // Ubah format penomoran halaman Bagian Depan (w:start="2") menjadi angka Romawi kecil (ii, iii, iv, ...)
-                    $docXml = preg_replace('/<w:pgNumType\s+w:start="2"\s*\/>/', '<w:pgNumType w:fmt="lowerRoman" w:start="2"/>', $docXml);
+                    // Ubah token [[HEADING_BR]] pada Heading1 ("BAB I[[HEADING_BR]]PENDAHULUAN") menjadi line-break asli Word 2 baris
+                    $docXml = str_replace('[[HEADING_BR]]', '</w:t><w:br/><w:t xml:space="preserve">', $docXml);
+
+                    // Paksa setiap section break memakai nextPage (mencegah Microsoft Word menyisipkan halaman kosong ganjil/oddPage sebelum BAB I!)
+                    $docXml = preg_replace('/<w:type\s+w:val="(?:oddPage|evenPage)"\s*\/>/', '<w:type w:val="nextPage"/>', $docXml);
+                    $docXml = preg_replace_callback('/<w:sectPr\b[^>]*>(.*?)<\/w:sectPr>/s', function ($ms) {
+                        if (!str_contains($ms[1], '<w:type ')) {
+                            return str_replace('</w:sectPr>', '<w:type w:val="nextPage"/></w:sectPr>', $ms[0]);
+                        }
+                        return $ms[0];
+                    }, $docXml);
+
+                    // Ubah format penomoran halaman Bagian Depan (w:start="2") sesuai format angka kampus mahasiswa (lowerRoman / upperRoman / decimal)
+                    $frontXmlFmt = match ($this->docxPageNumFormat) {
+                        'romawi_besar_arab' => 'upperRoman',
+                        'arab_semua' => 'decimal',
+                        default => 'lowerRoman',
+                    };
+                    $docXml = preg_replace('/<w:pgNumType\s+w:start="2"\s*\/>/', '<w:pgNumType w:fmt="' . $frontXmlFmt . '" w:start="2"/>', $docXml);
                     // Pastikan format penomoran halaman Bab I (w:start="1") memakai angka Arab (decimal)
                     $docXml = preg_replace('/<w:pgNumType\s+w:start="1"\s*\/>/', '<w:pgNumType w:fmt="decimal" w:start="1"/>', $docXml);
 
@@ -8034,11 +9929,6 @@ ATURAN REVISI (SANGAT KETAT):
     protected function renderAndStreamProjectPdf(Project $project, Request $request, array $meta, bool $allowMutate = true)
     {
         if ($allowMutate) {
-            if (!empty($project->bab4_content) && (empty($project->bab5_content) || strlen(trim(strip_tags($project->bab5_content))) < 120)) {
-                $project->bab5_content = $this->buildDefaultBab5Content($project);
-                $project->save();
-            }
-
             $hasMathUpdate = false;
             foreach (['bab1_content', 'bab2_content', 'bab3_content', 'bab4_content', 'bab5_content'] as $col) {
                 if (!empty($project->$col) && (str_contains($project->$col, '\frac') || str_contains($project->$col, '\hat') || str_contains($project->$col, '{,}') || str_contains($project->$col, '$'))) {
@@ -8051,12 +9941,15 @@ ATURAN REVISI (SANGAT KETAT):
             }
         }
 
+        $this->activeRenderingProject = $project;
         $logoPath = $this->resolveLogoTempPath($request, $meta);
 
-        $marginTop = $request->input('margin_top', 4);
-        $marginLeft = $request->input('margin_left', 4);
-        $marginBottom = $request->input('margin_bottom', 3);
-        $marginRight = $request->input('margin_right', 3);
+        $expCfgPdf = $this->resolveAcademicExportConfig($project, $request, $meta);
+        $marginTop = $expCfgPdf['margin_top'];
+        $marginLeft = $expCfgPdf['margin_left'];
+        $marginBottom = $expCfgPdf['margin_bottom'];
+        $marginRight = $expCfgPdf['margin_right'];
+        $pdfLineSpacing = $expCfgPdf['line_spacing'];
 
         $tahap = strtolower((string) ($meta['tahap_pengerjaan'] ?? ''));
         $defaultJenis = str_contains($tahap, 'proposal') ? 'PROPOSAL SKRIPSI' : 'SKRIPSI';
@@ -8067,6 +9960,9 @@ ATURAN REVISI (SANGAT KETAT):
         $npm = $request->input('npm') ?: ($meta['nim'] ?? '');
         $kampus = $request->input('kampus') ?: ($meta['kampus'] ?? 'UNIVERSITAS');
         $fakultas = $this->formatFacultyLabel((string) ($request->input('fakultas') ?: ($meta['fakultas'] ?? '')));
+        $prodiSentencePdf = $expCfgPdf['prodi_sentence'] ?: $project->prodi;
+        $kampusSentencePdf = $expCfgPdf['kampus_sentence'] ?: $kampus;
+        $kotaPlacePdf = $expCfgPdf['kota'];
 
         $defaultLogoFile = public_path('images/default_emblem.jpg');
         $hasGd = extension_loaded('gd') && function_exists('imagecreatefrompng');
@@ -8150,7 +10046,7 @@ ATURAN REVISI (SANGAT KETAT):
             return $out;
         };
 
-        $fontKeyPdf = strtolower(trim((string) $request->input('font_family', 'times')));
+        $fontKeyPdf = $expCfgPdf['font_key'];
         $pdfFontMap = [
             'times' => ['css' => "'Times New Roman', serif", 'size' => '12pt', 'cpdf' => 'Times-Roman'],
             'arial' => ['css' => "Helvetica, Arial, sans-serif", 'size' => '11pt', 'cpdf' => 'Helvetica'],
@@ -8160,7 +10056,7 @@ ATURAN REVISI (SANGAT KETAT):
 
         $html = "<html><head><style>
             @page { size: A4; margin: {$marginTop}cm {$marginRight}cm {$marginBottom}cm {$marginLeft}cm; }
-            body { font-family:{$pdfFont['css']}; text-align:justify; line-height:1.5; font-size:{$pdfFont['size']}; color:#000000; }
+            body { font-family:{$pdfFont['css']}; text-align:justify; line-height:{$pdfLineSpacing}; font-size:{$pdfFont['size']}; color:#000000; }
             h1,h2 { text-align:center; font-weight:bold; font-size:14pt; line-height:1.3; margin:0 0 16pt 0; }
             h3,h4 { font-weight:bold; font-size:{$pdfFont['size']}; }
             p { text-indent: 1.27cm; margin: 0 0 6pt 0; }
@@ -8174,8 +10070,8 @@ ATURAN REVISI (SANGAT KETAT):
         // 1. HALAMAN JUDUL (COVER RESMI PROPORSIONAL A4 INDONESIA — TANPA NOMOR HALAMAN)
         $cleanJudulFrontPdf = rtrim(trim((string) $project->judul), '. ');
         $subCoverPdf = $isProposal
-            ? "Diajukan untuk Memenuhi Persyaratan Seminar Proposal Skripsi pada Program Studi " . e($project->prodi)
-            : "Diajukan sebagai Salah Satu Syarat untuk Memperoleh Gelar Sarjana pada Program Studi " . e($project->prodi);
+            ? "Diajukan untuk Memenuhi Persyaratan Seminar Proposal Skripsi pada Program Studi " . e($prodiSentencePdf)
+            : "Diajukan sebagai Salah Satu Syarat untuk Memperoleh Gelar Sarjana pada Program Studi " . e($prodiSentencePdf);
         $html .= "<div class='cover'>
             <div style='text-align:center;'>
                 <div style='font-size:14pt; font-weight:bold; letter-spacing:1px; line-height:1.2; text-transform:uppercase;'>{$jenisDokumen}</div>
@@ -8204,8 +10100,14 @@ ATURAN REVISI (SANGAT KETAT):
         // 2. LEMBAR PERSETUJUAN (PROPOSAL) / PENGESAHAN (SKRIPSI)
         $pengesahanTitle = $isProposal ? 'LEMBAR PERSETUJUAN PROPOSAL' : 'LEMBAR PENGESAHAN';
         $pengesahanPara = $isProposal
-            ? "Proposal skripsi ini telah diperiksa dan disetujui oleh Dosen Pembimbing untuk diseminarkan pada Seminar Proposal Penelitian Program Studi " . e($project->prodi) . ($fakultas ? ', ' . e($fakultas) : '') . ($kampus ? ', ' . e($kampus) : '') . "."
-            : "Telah diuji dan dipertahankan di hadapan Tim Dewan Penguji Ujian Skripsi pada Program Studi " . e($project->prodi) . ($fakultas ? ', ' . e($fakultas) : '') . ($kampus ? ', ' . e($kampus) : '') . ", dan dinyatakan telah memenuhi seluruh persyaratan akademik kelulusan.";
+            ? "Proposal skripsi ini telah diperiksa dan disetujui oleh Dosen Pembimbing untuk diseminarkan pada Seminar Proposal Penelitian Program Studi " . e($prodiSentencePdf) . ($fakultas ? ', ' . e($fakultas) : '') . ($kampusSentencePdf ? ', ' . e($kampusSentencePdf) : '') . "."
+            : "Telah diuji dan dipertahankan di hadapan Tim Dewan Penguji Ujian Skripsi pada Program Studi " . e($prodiSentencePdf) . ($fakultas ? ', ' . e($fakultas) : '') . ($kampusSentencePdf ? ', ' . e($kampusSentencePdf) : '') . ", dan dinyatakan telah memenuhi seluruh persyaratan akademik kelulusan.";
+        $sigPdf1 = $expCfgPdf['dospem_1'] !== '' ? '<u><strong>' . e($expCfgPdf['dospem_1']) . '</strong></u>' : '( __________________________ )';
+        $nipPdf1 = 'NIP/NIDN. ' . e($expCfgPdf['nip_1']);
+        $sigPdf2 = $expCfgPdf['dospem_2'] !== '' ? '<u><strong>' . e($expCfgPdf['dospem_2']) . '</strong></u>' : '( __________________________ )';
+        $nipPdf2 = 'NIP/NIDN. ' . e($expCfgPdf['nip_2']);
+        $sigPdfKaprodi = $expCfgPdf['kaprodi'] !== '' ? '<u><strong>' . e($expCfgPdf['kaprodi']) . '</strong></u>' : '( __________________________ )';
+        $nipPdfKaprodi = 'NIP/NIDN. ' . e($expCfgPdf['nip_kaprodi']);
         $html .= "<div class='page-break' style='text-align:center;'>
             <h2>{$pengesahanTitle}</h2>
             <div style='font-size:12pt; margin:16pt 0 10pt; font-weight:bold; line-height:1.35; text-transform:uppercase;'>" . e($project->judul) . "</div>
@@ -8215,28 +10117,29 @@ ATURAN REVISI (SANGAT KETAT):
                 <div style='float:left; width:48%; text-align:center; font-size:11pt;'>
                     <div>Dosen Pembimbing I</div>
                     <div style='height:52pt;'></div>
-                    <div>( __________________________ )</div>
-                    <div style='font-size:9.5pt; color:#555;'>NIP/NIDN.</div>
+                    <div>{$sigPdf1}</div>
+                    <div style='font-size:9.5pt; color:#333;'>" . trim($nipPdf1) . "</div>
                 </div>
                 <div style='float:right; width:48%; text-align:center; font-size:11pt;'>
                     <div>Dosen Pembimbing II</div>
                     <div style='height:52pt;'></div>
-                    <div>( __________________________ )</div>
-                    <div style='font-size:9.5pt; color:#555;'>NIP/NIDN.</div>
+                    <div>{$sigPdf2}</div>
+                    <div style='font-size:9.5pt; color:#333;'>" . trim($nipPdf2) . "</div>
                 </div>
                 <div style='clear:both;'></div>
             </div>
             <div style='margin-top:26pt; text-align:center; font-size:11pt;'>
                 <div>Mengetahui,</div>
-                <div>Ketua Program Studi " . e($project->prodi) . "</div>
+                <div>Ketua Program Studi " . e($prodiSentencePdf) . "</div>
                 <div style='height:50pt;'></div>
-                <div>( __________________________ )</div>
-                <div style='font-size:9.5pt; color:#555;'>NIP/NIDN.</div>
+                <div>{$sigPdfKaprodi}</div>
+                <div style='font-size:9.5pt; color:#333;'>" . trim($nipPdfKaprodi) . "</div>
             </div>
         </div>";
 
         // 3 & 4. SURAT PERNYATAAN KEASLIAN & ABSTRAK (HANYA UNTUK SKRIPSI LENGKAP, BUKAN PROPOSAL)
         if (!$isProposal) {
+            $datePlacePdfFull = ($kotaPlacePdf !== '' ? e($kotaPlacePdf) . ', ' : '') . $tglFullIndo;
             $html .= "<div class='page-break'>
                 <h2>SURAT PERNYATAAN KEASLIAN</h2>
                 <div style='margin-top:16pt; font-size:11.5pt; line-height:1.5;'>
@@ -8244,13 +10147,13 @@ ATURAN REVISI (SANGAT KETAT):
                     <table style='width:100%; margin:8pt 0 14pt 16pt; font-size:11.5pt; border-collapse:collapse;'>
                         <tr><td style='width:120pt; border:none; padding:2pt 0;'>Nama Mahasiswa</td><td style='border:none; padding:2pt 0;'>: <strong>" . e($nama) . "</strong></td></tr>
                         <tr><td style='border:none; padding:2pt 0;'>NIM / NPM</td><td style='border:none; padding:2pt 0;'>: " . e($npm ?: '-') . "</td></tr>
-                        <tr><td style='border:none; padding:2pt 0;'>Program Studi</td><td style='border:none; padding:2pt 0;'>: " . e($project->prodi) . "</td></tr>
+                        <tr><td style='border:none; padding:2pt 0;'>Program Studi</td><td style='border:none; padding:2pt 0;'>: " . e($prodiSentencePdf) . "</td></tr>
                         " . ($fakultas ? "<tr><td style='border:none; padding:2pt 0;'>Fakultas</td><td style='border:none; padding:2pt 0;'>: " . e($fakultas) . "</td></tr>" : "") . "
                     </table>
                     <p>Menyatakan dengan sesungguhnya bahwa skripsi berjudul <strong>\"" . e($project->judul) . "\"</strong> ini adalah murni hasil karya penelitian, pemikiran, dan penulisan mandiri saya sendiri. Karya ini belum pernah diajukan untuk memperoleh gelar akademik di perguruan tinggi mana pun, dan bebas dari unsur plagiarisme atau fabrikasi data.</p>
                     <p>Seluruh kutipan, data, dan pemikiran yang bersumber dari pihak lain telah dicantumkan dalam daftar pustaka sesuai dengan etika ilmiah. Apabila di kemudian hari terbukti terdapat plagiarisme, saya bersedia menerima sanksi akademik sesuai aturan yang berlaku.</p>
                     <div style='margin-top:24pt; float:right; width:200pt; text-align:center; font-size:11.5pt; line-height:1.3;'>
-                        <div>" . ($kampus ? e($kampus) . ", " : "") . $tglFullIndo . "</div>
+                        <div>{$datePlacePdfFull}</div>
                         <div style='margin-top:3pt;'>Yang membuat pernyataan,</div>
                         <div style='margin-top:10pt; font-size:8.5pt; color:#666;'>[ Materai Rp 10.000 ]</div>
                         <div style='height:34pt;'></div>
@@ -8263,6 +10166,10 @@ ATURAN REVISI (SANGAT KETAT):
 
             $abstrakPdf = $this->buildDynamicAbstrakData($project);
             $cleanJudulPdf = $abstrakPdf['judul'];
+            $enJudulPdf = $abstrakPdf['en_judul'] ?? $cleanJudulPdf;
+            $enProdiPdf = $abstrakPdf['en_prodi'] ?? $prodiSentencePdf;
+            $finalAbstrakIdPdf = $expCfgPdf['edited_abstrak_id'] !== '' ? $expCfgPdf['edited_abstrak_id'] : $abstrakPdf['id_body'];
+            $finalAbstractEnPdf = $expCfgPdf['edited_abstract_en'] !== '' ? $expCfgPdf['edited_abstract_en'] : $abstrakPdf['en_body'];
 
             // ABSTRAK INDONESIA (1 SPASI)
             $html .= "<div class='page-break'>
@@ -8270,57 +10177,63 @@ ATURAN REVISI (SANGAT KETAT):
                 <div style='text-align:center;'>
                     <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25; text-transform:uppercase;'>" . e($cleanJudulPdf) . "</div>
                     <div style='font-size:10.5pt; margin-top:4pt;'>Oleh: " . e($nama) . ($npm ? " (NIM: " . e($npm) . ")" : "") . "</div>
-                    <div style='font-size:10pt; color:#333; margin-bottom:14pt;'>Program Studi " . e($project->prodi) . ($kampus ? ", " . e($kampus) : "") . "</div>
+                    <div style='font-size:10pt; color:#333; margin-bottom:14pt;'>Program Studi " . e($prodiSentencePdf) . ($kampusSentencePdf ? ", " . e($kampusSentencePdf) : "") . "</div>
                 </div>
                 <div style='font-size:11.5pt; line-height:1.15;'>
-                    <p style='line-height:1.15;'>" . e($abstrakPdf['id_body']) . "</p>
+                    <p style='line-height:1.15;'>" . e($finalAbstrakIdPdf) . "</p>
                     <p style='text-indent:0; margin-top:10pt; line-height:1.15;'><strong>Kata Kunci:</strong> " . e($abstrakPdf['id_keywords']) . "</p>
                 </div>
             </div>";
 
-            // ABSTRACT ENGLISH (1 SPASI ITALIC)
+            // ABSTRACT ENGLISH (1 SPASI ITALIC & TERJEMAHAN JUDUL/PRODI/KEYWORDS INGGRIS)
             $html .= "<div class='page-break'>
                 <h2>ABSTRACT</h2>
                 <div style='text-align:center; font-style:italic;'>
-                    <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25; text-transform:uppercase;'>" . e($cleanJudulPdf) . "</div>
+                    <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25; text-transform:uppercase;'>" . e($enJudulPdf) . "</div>
                     <div style='font-size:10.5pt; margin-top:4pt;'>By: " . e($nama) . ($npm ? " (Student ID: " . e($npm) . ")" : "") . "</div>
-                    <div style='font-size:10pt; color:#333; margin-bottom:14pt;'>Department of " . e($project->prodi) . ($kampus ? ", " . e($kampus) : "") . "</div>
+                    <div style='font-size:10pt; color:#333; margin-bottom:14pt;'>Department of " . e($enProdiPdf) . ($kampusSentencePdf ? ", " . e($kampusSentencePdf) : "") . "</div>
                 </div>
                 <div style='font-size:11.5pt; line-height:1.15; font-style:italic;'>
-                    <p style='line-height:1.15;'>" . e($abstrakPdf['en_body']) . "</p>
+                    <p style='line-height:1.15;'>" . e($finalAbstractEnPdf) . "</p>
                     <p style='text-indent:0; margin-top:10pt; line-height:1.15;'><strong>Keywords:</strong> " . e($abstrakPdf['en_keywords']) . "</p>
                 </div>
             </div>";
         }
 
-        // 5. KATA PENGANTAR (STANDAR 9 POIN PERGURUAN TINGGI INDONESIA — 1:1 DENGAN PREVIEW & WORD)
+        // 5. KATA PENGANTAR (STANDAR 9 POIN PERGURUAN TINGGI INDONESIA — BEBAS PLACEHOLDER "(KOTA)" & "(NAMA REKTOR)")
         $cleanJudulKpPdf = rtrim(trim((string) $project->judul), '. ');
         $docKindLowerPdf = strtolower($jenisDokumen);
         $fakultasKpPdf = $fakultas ?: 'Fakultas terkait';
         $kpPdfSyarat = $isProposal
             ? "diajukan sebagai salah satu persyaratan Seminar Proposal Skripsi pada Program Studi "
             : "dimaksudkan untuk memenuhi salah satu syarat memperoleh gelar Sarjana pada Program Studi ";
+        $rektorPdf = $expCfgPdf['rektor'] !== '' ? 'Bapak/Ibu ' . e($expCfgPdf['rektor']) . ', selaku Rektor ' . e($kampusSentencePdf) : 'Bapak/Ibu Rektor ' . e($kampusSentencePdf);
+        $dekanPdf = $expCfgPdf['dekan'] !== '' ? 'Bapak/Ibu ' . e($expCfgPdf['dekan']) . ', selaku Dekan ' . e($fakultasKpPdf) : 'Bapak/Ibu Dekan ' . e($fakultasKpPdf);
+        $kaprodiPdf = $expCfgPdf['kaprodi'] !== '' ? 'Bapak/Ibu ' . e($expCfgPdf['kaprodi']) . ', selaku Ketua Program Studi ' . e($prodiSentencePdf) : 'Bapak/Ibu Ketua Program Studi ' . e($prodiSentencePdf);
+        $dospemNamesPdf = implode(' dan ', array_filter([$expCfgPdf['dospem_1'], $expCfgPdf['dospem_2']]));
+        $dospemPdf = $dospemNamesPdf !== '' ? 'Bapak/Ibu ' . e($dospemNamesPdf) . ', selaku Dosen Pembimbing' : 'Bapak/Ibu Dosen Pembimbing';
+        $kpDateLinePdf = ($kotaPlacePdf !== '' ? e($kotaPlacePdf) . ', ' : '') . $tglBulanIndo;
         $html .= "<div class='page-break'>
             <h2 data-toc-id='front_kata_pengantar' style='margin:0 0 10pt 0;'>KATA PENGANTAR</h2>
-            <p style='font-size:10.5pt; line-height:1.34; margin-bottom:4pt;'>Dengan memanjatkan puji syukur ke hadirat Tuhan Yang Maha Esa, yang telah melimpahkan rahmat dan hidayah-Nya, penulis dapat menyelesaikan penyusunan {$docKindLowerPdf} dengan judul <strong>\"" . e($cleanJudulKpPdf) . "\"</strong>.</p>
-            <p style='font-size:10.5pt; line-height:1.34; margin-bottom:4pt;'>Penulisan {$docKindLowerPdf} ini {$kpPdfSyarat}" . e($project->prodi) . ($fakultas ? ", " . e($fakultas) : "") . ($kampus ? ", " . e($kampus) : "") . ". Penulis berharap hasil penelitian ini dapat memperkaya kajian ilmiah pada bidang yang diteliti serta menjadi bahan pertimbangan bagi pihak-pihak yang terkait dengan permasalahan penelitian.</p>
-            <p style='font-size:10.5pt; line-height:1.34; margin-bottom:3pt;'>Penyelesaian {$docKindLowerPdf} ini tidak terlepas dari peran serta berbagai pihak. Oleh sebab itu, pada kesempatan yang baik ini penulis menyampaikan terima kasih dan penghargaan yang setinggi-tingginya kepada:</p>
-            <ol style='margin:2pt 0 5pt 0; padding-left:1.0cm; font-size:10.2pt; line-height:1.26; text-align:justify;'>
-                <li style='margin-bottom:1.5pt;'>Bapak/Ibu (Nama Rektor), selaku Rektor " . e($kampus) . " yang telah memberikan kesempatan kepada penulis untuk menempuh pendidikan;</li>
-                <li style='margin-bottom:1.5pt;'>Bapak/Ibu (Nama Dekan), selaku Dekan " . e($fakultasKpPdf) . " yang telah memberikan fasilitas dan kemudahan selama perkuliahan;</li>
-                <li style='margin-bottom:1.5pt;'>Bapak/Ibu (Nama Ketua Program Studi), selaku Ketua Program Studi " . e($project->prodi) . " yang telah memberikan arahan dan dukungan akademik;</li>
-                <li style='margin-bottom:1.5pt;'>Bapak/Ibu (Nama Dosen Pembimbing), selaku Dosen Pembimbing yang telah memberikan bimbingan, koreksi, dan motivasi sejak penyusunan proposal hingga terselesaikannya {$docKindLowerPdf} ini;</li>
-                <li style='margin-bottom:1.5pt;'>Bapak/Ibu (Nama Dosen Pembimbing Akademik), selaku Dosen Pembimbing Akademik yang telah mendampingi penulis selama masa studi;</li>
+            <p style='font-size:10.5pt; line-height:1.3; margin-bottom:4pt;'>Dengan memanjatkan puji syukur ke hadirat Tuhan Yang Maha Esa, yang telah melimpahkan rahmat dan hidayah-Nya, penulis dapat menyelesaikan penyusunan {$docKindLowerPdf} dengan judul <strong>\"" . e($cleanJudulKpPdf) . "\"</strong>.</p>
+            <p style='font-size:10.5pt; line-height:1.3; margin-bottom:4pt;'>Penulisan {$docKindLowerPdf} ini {$kpPdfSyarat}" . e($prodiSentencePdf) . ($fakultas ? ", " . e($fakultas) : "") . ($kampusSentencePdf ? ", " . e($kampusSentencePdf) : "") . ". Penulis berharap hasil penelitian ini dapat memperkaya kajian ilmiah pada bidang yang diteliti serta menjadi bahan pertimbangan bagi pihak-pihak yang terkait dengan permasalahan penelitian.</p>
+            <p style='font-size:10.5pt; line-height:1.3; margin-bottom:3pt;'>Penyelesaian {$docKindLowerPdf} ini tidak terlepas dari peran serta berbagai pihak. Oleh sebab itu, pada kesempatan yang baik ini penulis menyampaikan terima kasih dan penghargaan yang setinggi-tingginya kepada:</p>
+            <ol style='margin:2pt 0 5pt 0; padding-left:1.0cm; font-size:10.2pt; line-height:1.24; text-align:justify;'>
+                <li style='margin-bottom:1.5pt;'>{$rektorPdf} yang telah memberikan kesempatan kepada penulis untuk menempuh pendidikan;</li>
+                <li style='margin-bottom:1.5pt;'>{$dekanPdf} yang telah memberikan fasilitas dan kemudahan selama perkuliahan;</li>
+                <li style='margin-bottom:1.5pt;'>{$kaprodiPdf} yang telah memberikan arahan dan dukungan akademik;</li>
+                <li style='margin-bottom:1.5pt;'>{$dospemPdf} yang telah memberikan bimbingan, koreksi, dan motivasi sejak penyusunan proposal hingga terselesaikannya {$docKindLowerPdf} ini;</li>
+                <li style='margin-bottom:1.5pt;'>Bapak/Ibu Dosen Pembimbing Akademik yang telah mendampingi penulis selama masa studi;</li>
                 <li style='margin-bottom:1.5pt;'>Bapak/Ibu Dosen Penguji yang telah memberikan masukan berharga bagi penyempurnaan {$docKindLowerPdf} ini;</li>
-                <li style='margin-bottom:1.5pt;'>Seluruh dosen dan tenaga kependidikan " . e($fakultasKpPdf) . " " . e($kampus) . " atas ilmu dan pelayanan yang telah diberikan;</li>
+                <li style='margin-bottom:1.5pt;'>Seluruh dosen dan tenaga kependidikan " . e($fakultasKpPdf) . " " . e($kampusSentencePdf) . " atas ilmu dan pelayanan yang telah diberikan;</li>
                 <li style='margin-bottom:1.5pt;'>Orang tua tercinta yang dengan tulus senantiasa mendoakan, membimbing, dan mendukung penulis dalam setiap langkah;</li>
                 <li style='margin-bottom:1.5pt;'>Saudara, sahabat, serta rekan-rekan yang telah memberikan bantuan dan dorongan semangat selama proses penyusunan {$docKindLowerPdf} ini.</li>
             </ol>
-            <p style='font-size:10.5pt; line-height:1.34; margin-bottom:4pt;'>Semoga Tuhan Yang Maha Esa membalas segala kebaikan dan bantuan yang telah diberikan dengan pahala yang setimpal. Penulis menyadari sepenuhnya bahwa {$docKindLowerPdf} ini masih memiliki kekurangan. Oleh karena itu, kritik dan saran yang bersifat membangun sangat penulis harapkan demi penyempurnaan penelitian selanjutnya.</p>
-            <div style='margin-top:10pt; float:right; width:210pt; text-align:right; font-size:10.5pt; line-height:1.25; page-break-inside:avoid;'>
-                <div>(Kota), {$tglBulanIndo}</div>
+            <p style='font-size:10.5pt; line-height:1.3; margin-bottom:4pt;'>Semoga Tuhan Yang Maha Esa membalas segala kebaikan dan bantuan yang telah diberikan dengan pahala yang setimpal. Penulis menyadari sepenuhnya bahwa {$docKindLowerPdf} ini masih memiliki kekurangan. Oleh karena itu, kritik dan saran yang bersifat membangun sangat penulis harapkan demi penyempurnaan penelitian selanjutnya.</p>
+            <div style='margin-top:8pt; float:right; width:210pt; text-align:right; font-size:10.5pt; line-height:1.22; page-break-inside:avoid;'>
+                <div>{$kpDateLinePdf}</div>
                 <div>Penulis,</div>
-                <div style='height:28pt;'></div>
+                <div style='height:26pt;'></div>
                 <div><strong>" . strtoupper(e($nama)) . "</strong></div>
             </div>
             <div style='clear:both;'></div>
@@ -8393,6 +10306,12 @@ ATURAN REVISI (SANGAT KETAT):
             foreach ($dpLines as $dpl) {
                 $trimDpl = trim($dpl);
                 if ($trimDpl !== '') {
+                    $trimDpl = (string) preg_replace_callback('/^([A-Z]{3,})(,\s+[A-Z]\.)/u', function ($mCap) {
+                        if (in_array($mCap[1], ['WHO', 'BPS', 'OJK', 'BMKG', 'BPOM', 'BPJS', 'IEEE', 'UNICEF', 'UNESCO', 'APJII', 'ASEAN'], true)) {
+                            return $mCap[0];
+                        }
+                        return mb_convert_case(mb_strtolower($mCap[1], 'UTF-8'), MB_CASE_TITLE, 'UTF-8') . $mCap[2];
+                    }, $trimDpl);
                     // Standar APA 7th: rata kiri + hanging indent 1,27 cm, spasi 1,15 agar bebas renggang kata akibat URL DOI
                     $html .= "<p style='text-indent:-1.27cm; padding-left:1.27cm; margin:0 0 8pt 0; text-align:left; line-height:1.15; font-size:12pt;'>" . $this->linkifyDaftarPustakaHtml($trimDpl) . "</p>";
                 }
@@ -8502,29 +10421,52 @@ ATURAN REVISI (SANGAT KETAT):
                 'DAFTAR LAMPIRAN' => 'front_lampiran',
             ];
 
+            $pdfPageNumFormat = $expCfgPdf['page_num_format'] ?? 'romawi_kecil_arab';
+            $pdfPageNumPosition = $expCfgPdf['page_num_position'] ?? 'bawah_tengah';
+            $fmtFrontPdfNum = function (int $physPage) use ($pdfPageNumFormat): string {
+                if ($pdfPageNumFormat === 'arab_semua') {
+                    return (string) $physPage;
+                }
+                if ($pdfPageNumFormat === 'romawi_besar_arab') {
+                    return strtoupper($this->toRomanLower($physPage));
+                }
+                return $this->toRomanLower($physPage);
+            };
+            $calcMainPdfNum = function (int $physPage) use ($bab1PhysTracked, $pdfPageNumFormat): string {
+                if ($pdfPageNumFormat === 'arab_semua') {
+                    return (string) max(1, $physPage);
+                }
+                return (string) max(1, $physPage - $bab1PhysTracked + 1);
+            };
+
             $calibratedToc = $tocItemsPdf;
             foreach ($calibratedToc as &$tRow) {
                 $lbl = trim((string) ($tRow['label'] ?? ''));
                 if (isset($frontLabelToKey[$lbl]) && isset($trackedPages[$frontLabelToKey[$lbl]])) {
-                    $tRow['page'] = $this->toRomanLower((int) $trackedPages[$frontLabelToKey[$lbl]]);
+                    $tRow['page'] = $fmtFrontPdfNum((int) $trackedPages[$frontLabelToKey[$lbl]]);
                     continue;
                 }
                 if ($lbl === 'DAFTAR PUSTAKA' && isset($trackedPages['chap_dp'])) {
-                    $tRow['page'] = (string) max(1, (int) $trackedPages['chap_dp'] - $bab1PhysTracked + 1);
+                    $tRow['page'] = $calcMainPdfNum((int) $trackedPages['chap_dp']);
                     continue;
                 }
                 if ($lbl === 'LAMPIRAN' && isset($trackedPages['chap_lampiran'])) {
-                    $tRow['page'] = (string) max(1, (int) $trackedPages['chap_lampiran'] - $bab1PhysTracked + 1);
+                    $tRow['page'] = $calcMainPdfNum((int) $trackedPages['chap_lampiran']);
                     continue;
                 }
                 foreach ($chapLabelToKey as $prefix => $cKey) {
                     if (str_starts_with($lbl, $prefix) && isset($trackedPages[$cKey])) {
-                        $tRow['page'] = (string) max(1, (int) $trackedPages[$cKey] - $bab1PhysTracked + 1);
+                        $tRow['page'] = $calcMainPdfNum((int) $trackedPages[$cKey]);
                         continue 2;
                     }
                 }
                 if (preg_match('/^(\d+\.\d+)\s+/', $lbl, $msSub) && isset($trackedPages['sub_' . $msSub[1]])) {
-                    $tRow['page'] = (string) max(1, (int) $trackedPages['sub_' . $msSub[1]] - $bab1PhysTracked + 1);
+                    $tRow['page'] = $calcMainPdfNum((int) $trackedPages['sub_' . $msSub[1]]);
+                } else {
+                    $lblHashKey = 'sub_lbl_' . substr(md5(strtolower($lbl)), 0, 10);
+                    if (isset($trackedPages[$lblHashKey])) {
+                        $tRow['page'] = $calcMainPdfNum((int) $trackedPages[$lblHashKey]);
+                    }
                 }
             }
             unset($tRow);
@@ -8533,7 +10475,7 @@ ATURAN REVISI (SANGAT KETAT):
             foreach ($calibratedTables as &$tbRow) {
                 $lbl = trim((string) ($tbRow['label'] ?? ''));
                 if (preg_match('/^Tabel\s+(\d+\.\d+[\w.\-]*)/i', $lbl, $mtRow) && isset($trackedPages['tbl_' . $mtRow[1]])) {
-                    $tbRow['page'] = (string) max(1, (int) $trackedPages['tbl_' . $mtRow[1]] - $bab1PhysTracked + 1);
+                    $tbRow['page'] = $calcMainPdfNum((int) $trackedPages['tbl_' . $mtRow[1]]);
                 }
             }
             unset($tbRow);
@@ -8542,7 +10484,7 @@ ATURAN REVISI (SANGAT KETAT):
             foreach ($calibratedFigures as &$fgRow) {
                 $lbl = trim((string) ($fgRow['label'] ?? ''));
                 if (preg_match('/^(?:Gambar|Bagan)\s+(\d+\.\d+[\w.\-]*)/i', $lbl, $mfRow) && isset($trackedPages['fig_' . $mfRow[1]])) {
-                    $fgRow['page'] = (string) max(1, (int) $trackedPages['fig_' . $mfRow[1]] - $bab1PhysTracked + 1);
+                    $fgRow['page'] = $calcMainPdfNum((int) $trackedPages['fig_' . $mfRow[1]]);
                 }
             }
             unset($fgRow);
@@ -8551,25 +10493,27 @@ ATURAN REVISI (SANGAT KETAT):
             foreach ($calibratedLampirans as $lIdx => &$lmRow) {
                 $lmpKey = 'lmp_' . (int) ($lmRow['index'] ?? ($lIdx + 1));
                 if (isset($trackedPages[$lmpKey])) {
-                    $lmRow['page'] = (string) max(1, (int) $trackedPages[$lmpKey] - $bab1PhysTracked + 1);
+                    $lmRow['page'] = $calcMainPdfNum((int) $trackedPages[$lmpKey]);
                 }
             }
             unset($lmRow);
 
-            // Pass 2: Hanya render ulang jika ada minimal 1 nomor halaman yang berubah agar 100% akurat
             $pass2Html = $injectListsIntoHtml($html, $calibratedToc, $calibratedTables, $calibratedFigures, $calibratedLampirans);
             if ($pass2Html !== $pass1Html) {
                 [$dompdf, $trackedPages2] = $renderDompdfWithTracking($pass2Html);
+                $trackedPages = $trackedPages2;
                 if (!empty($trackedPages2['chap_bab1'])) {
                     $bab1PhysTracked = (int) $trackedPages2['chap_bab1'];
                 }
             }
         }
+        $this->activeRenderingProject = null;
 
-        // Penomoran Halaman Presisi & Seragam (Tengah Bawah, konsisten dengan Preview & Word):
+        // Penomoran Halaman Standar SN-Dikti Perguruan Tinggi Indonesia (1:1 dengan Word):
         // - Halaman 1 (Cover): Tanpa nomor halaman
         // - Halaman Bagian Depan (2 s/d sebelum BAB I): Angka Romawi kecil (ii, iii, iv, ...) di TENGAH BAWAH
-        // - Halaman Isi Utama (BAB I s/d DAFTAR PUSTAKA & LAMPIRAN): Reset mulai Angka Arab 1 di TENGAH BAWAH
+        // - Halaman Pembuka BAB (BAB I..V, DAFTAR PUSTAKA, LAMPIRAN): Angka Arab di TENGAH BAWAH
+        // - Halaman Lanjutan BAB / Daftar Pustaka: Angka Arab di KANAN ATAS
         try {
             $canvas = $dompdf->getCanvas();
             $cpdf = $canvas->get_cpdf();
@@ -8583,7 +10527,6 @@ ATURAN REVISI (SANGAT KETAT):
                         foreach (($obj['info']['contents'] ?? []) as $cid) {
                             $rawStream .= (string) ($cpdf->objects[$cid]['c'] ?? '');
                         }
-                        // Deteksi heading halaman pembuka BAB I (di luar Daftar Isi)
                         $isTocOrFront = str_contains($rawStream, '(DAFTAR ISI)') || str_contains($rawStream, '(DAFTAR TABEL)') || str_contains($rawStream, '(DAFTAR GAMBAR)') || str_contains($rawStream, '(DAFTAR LAMPIRAN)');
                         if (!$isTocOrFront && $pIdx >= 2 && $bab1Page === null && preg_match('/\(BAB I\)/', $rawStream)) {
                             $bab1Page = $pIdx;
@@ -8596,29 +10539,75 @@ ATURAN REVISI (SANGAT KETAT):
                 }
             }
 
-            $bottomY = 841.89 - max(32, ($marginBottom * 28.3465) - 24);
+            $chapterOpeningPages = array_values(array_unique(array_filter(array_map('intval', [
+                $bab1Page,
+                $trackedPages['chap_bab1'] ?? 0,
+                $trackedPages['chap_bab2'] ?? 0,
+                $trackedPages['chap_bab3'] ?? 0,
+                $trackedPages['chap_bab4'] ?? 0,
+                $trackedPages['chap_bab5'] ?? 0,
+                $trackedPages['chap_dp'] ?? 0,
+                $trackedPages['chap_lampiran'] ?? 0,
+            ]))));
 
+            $bottomY = 841.89 - max(32, ($marginBottom * 28.3465) - 24);
+            $topY = max(24, ($marginTop * 28.3465) - 28);
+            $rightEdgeX = 595.28 - ($marginRight * 28.3465);
+
+            $pdfPageNumFormatFinal = $expCfgPdf['page_num_format'] ?? 'romawi_kecil_arab';
+            $pdfPageNumPositionFinal = $expCfgPdf['page_num_position'] ?? 'bawah_tengah';
             $toRoman = function (int $n): string {
                 return $this->toRomanLower($n);
             };
 
             $cpdfFontName = $pdfFont['cpdf'] ?? 'Times-Roman';
-            $canvas->page_script(function ($pageNumber, $pageCount, $canvas, $fontMetrics) use ($bab1Page, $bottomY, $toRoman, $cpdfFontName) {
+            $canvas->page_script(function ($pageNumber, $pageCount, $canvas, $fontMetrics) use ($bab1Page, $bottomY, $topY, $rightEdgeX, $chapterOpeningPages, $toRoman, $cpdfFontName, $pdfPageNumFormatFinal, $pdfPageNumPositionFinal) {
                 if ($pageNumber <= 1) {
                     return; // Halaman Sampul (Cover) tanpa nomor halaman
                 }
                 $font = $fontMetrics->getFont($cpdfFontName, 'normal');
                 $size = 11;
                 if ($pageNumber < $bab1Page) {
-                    // Bagian Depan: Angka Romawi kecil (ii, iii, iv, ...) di tengah bawah
-                    $roman = $toRoman($pageNumber);
-                    $tw = $fontMetrics->getTextWidth($roman, $font, $size);
-                    $canvas->text((595.28 - $tw) / 2, $bottomY, $roman, $font, $size, [0, 0, 0]);
+                    // Bagian Depan: Romawi kecil / Romawi kapital / Arab sesuai pilihan pedoman kampus mahasiswa
+                    $frontTxt = match ($pdfPageNumFormatFinal) {
+                        'romawi_besar_arab' => strtoupper($toRoman($pageNumber)),
+                        'arab_semua' => (string) $pageNumber,
+                        default => $toRoman($pageNumber),
+                    };
+                    $tw = $fontMetrics->getTextWidth($frontTxt, $font, $size);
+                    $frontX = ($pdfPageNumPositionFinal === 'bawah_kanan')
+                        ? ($rightEdgeX - $tw)
+                        : ((595.28 - $tw) / 2);
+                    $canvas->text($frontX, $bottomY, $frontTxt, $font, $size, [0, 0, 0]);
                 } else {
-                    // Bagian Utama (BAB I s/d LAMPIRAN): Reset angka Arab mulai dari 1 di tengah bawah
-                    $arabic = (string) ($pageNumber - $bab1Page + 1);
+                    $arabic = ($pdfPageNumFormatFinal === 'arab_semua')
+                        ? (string) $pageNumber
+                        : (string) ($pageNumber - $bab1Page + 1);
                     $tw = $fontMetrics->getTextWidth($arabic, $font, $size);
-                    $canvas->text((595.28 - $tw) / 2, $bottomY, $arabic, $font, $size, [0, 0, 0]);
+                    $isOpening = in_array((int) $pageNumber, $chapterOpeningPages, true);
+
+                    if ($pdfPageNumPositionFinal === 'awal_bawah_lanjutan_kanan_atas') {
+                        if ($isOpening) {
+                            $canvas->text((595.28 - $tw) / 2, $bottomY, $arabic, $font, $size, [0, 0, 0]);
+                        } else {
+                            $canvas->text($rightEdgeX - $tw, $topY, $arabic, $font, $size, [0, 0, 0]);
+                        }
+                    } elseif ($pdfPageNumPositionFinal === 'bawah_kanan') {
+                        $canvas->text($rightEdgeX - $tw, $bottomY, $arabic, $font, $size, [0, 0, 0]);
+                    } elseif ($pdfPageNumPositionFinal === 'kanan_atas') {
+                        $canvas->text($rightEdgeX - $tw, $topY, $arabic, $font, $size, [0, 0, 0]);
+                    } elseif ($pdfPageNumPositionFinal === 'awal_tanpa_lanjutan_bawah_tengah') {
+                        if (!$isOpening) {
+                            $canvas->text((595.28 - $tw) / 2, $bottomY, $arabic, $font, $size, [0, 0, 0]);
+                        }
+                    } elseif ($pdfPageNumPositionFinal === 'awal_tanpa_lanjutan_kanan_atas') {
+                        if (!$isOpening) {
+                            $canvas->text($rightEdgeX - $tw, $topY, $arabic, $font, $size, [0, 0, 0]);
+                        }
+                    } else {
+                        // Default Kampus Sulsel / Umum Nasional: Bawah Tengah di Semua Halaman
+                        $canvas->text((595.28 - $tw) / 2, $bottomY, $arabic, $font, $size, [0, 0, 0]);
+                    }
                 }
             });
         } catch (\Throwable $e) {
@@ -8822,10 +10811,10 @@ ATURAN REVISI (SANGAT KETAT):
         return response()->download($path, $filename)->deleteFileAfterSend(true);
     }
 
-    private function cleanDaftarPustaka(string $raw, string $tahunMin = '2023', string $gayaSitasi = 'APA 7th'): string
+    private function cleanDaftarPustaka(string $raw, string $tahunMin = '2023', string $gayaSitasi = 'APA 7th', array $citedInTextList = []): string
     {
-        $text = strip_tags($raw);
-        $text = str_replace(['*', '#', '_', '`'], '', $text);
+        $text = self::safeStripHtmlTags($raw);
+        $text = str_replace(['#', '`'], '', $text);
         $lines = explode("\n", $text);
         $cleaned = [];
         $guideDp = $this->buildCitationStyleGuide($gayaSitasi);
@@ -8833,8 +10822,20 @@ ATURAN REVISI (SANGAT KETAT):
         $gayaLower = strtolower(trim($gayaSitasi));
         $isNumberedStyle = str_contains($gayaLower, 'ieee') || str_contains($gayaLower, 'vancouver');
 
+        // Bangun daftar kunci (surname + tahun) yang benar-benar dikutip di Bab I–IV agar buku/teori induk tidak terhapus yatim
+        $activelyCitedPairs = [];
+        foreach ($citedInTextList as $citItem) {
+            if (preg_match('/^([A-Za-zÀ-ÿ\'\-]+).*?\b((?:19|20)\d{2})\b/u', trim((string) $citItem), $mc)) {
+                $activelyCitedPairs[strtolower($mc[1]) . '|' . $mc[2]] = true;
+            }
+        }
+
         foreach ($lines as $line) {
             $l = trim($line);
+            $l = str_replace('**', '', $l);
+            if (substr_count($l, '*') % 2 === 1) {
+                $l = str_replace('*', '', $l);
+            }
             if (strlen($l) < 12) {
                 continue;
             }
@@ -8846,12 +10847,19 @@ ATURAN REVISI (SANGAT KETAT):
             } else {
                 $l = (string) preg_replace('/^[\-\•]+\s*/', '', $l);
             }
-            // Saring jika tahun terbit di bawah batas minimum (kecuali regulasi UU/Peraturan/Permendikbud)
-            $isRegulation = (bool) preg_match('/\b(undang-undang|peraturan|permendikbud|kementerian|republic|republik\s+indonesia)\b/i', $l);
+            // Saring jika tahun terbit di bawah batas minimum (kecuali regulasi UU/Peraturan ATAU karya yang memang aktif dikutip dalam naskah Bab I–IV!)
+            $isRegulation = (bool) preg_match('/\b(undang-undang|peraturan|permendikbud|kementerian|republic|republik\s+indonesia|kompilasi\s+hukum|fatwa)\b/i', $l);
             if (!$isRegulation && $minYr > 2000 && preg_match('/\b(19\d{2}|20\d{2})\b/', $l, $m)) {
                 $yr = (int) $m[1];
                 if ($yr < $minYr) {
-                    continue;
+                    $leadSurname = '';
+                    if (preg_match('/^([A-Za-zÀ-ÿ\'\-]+)/u', ltrim($l, '[0123456789]. '), $msLead)) {
+                        $leadSurname = strtolower($msLead[1]);
+                    }
+                    $isActivelyCited = $leadSurname !== '' && isset($activelyCitedPairs[$leadSurname . '|' . $yr]);
+                    if (!$isActivelyCited) {
+                        continue;
+                    }
                 }
             }
             // Normalisasi format entri APA-style menjadi Harvard bila mahasiswa memilih gaya Harvard
@@ -8861,6 +10869,10 @@ ATURAN REVISI (SANGAT KETAT):
                 $hTitle = trim($hm[3]);
                 $hRest = trim($hm[4]);
                 $l = "{$hAuth} ({$hYr}) '{$hTitle}', {$hRest}";
+            }
+            // Otomatis miringkan Nama Jurnal & Volume pada gaya APA 7th bila belum diapit *...* (contoh: ... Judul Artikel. Jurnal Sains, 12(2), 1-10.)
+            if (!str_contains($l, '*') && $guideDp['key'] === 'apa' && preg_match('/^(.+?\((?:19|20)\d{2}[a-z]?\)\.\s+[^.?!]{8,240}\.\s+)([^.,\d]{4,95}),\s*(\d{1,4})(\([^)]+\))?(.*)$/u', $l, $jm)) {
+                $l = $jm[1] . '*' . trim($jm[2]) . '*, *' . $jm[3] . '*' . ($jm[4] ?? '') . ($jm[5] ?? '');
             }
             $cleaned[] = trim($l);
         }
@@ -9013,83 +11025,24 @@ ATURAN REVISI (SANGAT KETAT):
     {
         $project = Project::where('user_id', Auth::id())->findOrFail($id);
         $model = $request->input('model', 'auto');
-        $meta = $this->getProjectMeta($project);
-        $sitasi = $meta['sitasi'] ?? [];
-        $gayaSitasi = (string) ($sitasi['gaya'] ?? 'APA 7th');
-        $tahunMin = !empty($sitasi['tahun_min']) ? (string) $sitasi['tahun_min'] : '2023';
-        $asalRef = (string) ($sitasi['asal'] ?? 'Indonesia + Internasional');
-
-        $allText = strip_tags($project->bab1_content . ' ' . $project->bab2_content . ' ' . $project->bab3_content . ' ' . $project->bab4_content . ' ' . $project->bab5_content);
-        $citationsList = $this->extractInTextCitations($allText);
-
-        // Cocokkan deterministik dulu dengan Bank Referensi Terverifikasi OpenAlex/Crossref proyek ini
-        [$verifiedMatched, $unmatchedCits] = $this->buildVerifiedMatchedDaftarPustaka($project, $citationsList, $gayaSitasi);
-
-        $verifiedBlock = !empty($verifiedMatched)
-            ? "\nENTRI REFERENSI TERVERIFIKASI DENGAN DOI ASLI (WAJIB DISERTAKAN PERSIS — DILARANG MENGUBAH PENULIS/TAHUN/DOI):\n- " . implode("\n- ", $verifiedMatched) . "\n"
-            : "";
-
-        $citationsBlock = !empty($unmatchedCits)
-            ? "\nSITASI LAIN YANG MUNCUL DALAM NASKAH (WAJIB DIBUATKAN BIBLIOGRAFINYA SESUAI GAYA {$gayaSitasi}):\n- " . implode("\n- ", $unmatchedCits) . "\n"
-            : (!empty($citationsList) ? "\nDAFTAR SITASI ASLI YANG MUNCUL DALAM NASKAH:\n- " . implode("\n- ", $citationsList) . "\n" : "");
-
-        $refUploadNote = !empty($meta['referensi_khusus'])
-            ? "\nREFERENSI WAJIB DARI UNGGAHAN MAHASISWA (WAJIB MASUK KE DALAM DAFTAR PUSTAKA):\n" . Str::limit($meta['referensi_khusus'], 2500) . "\n"
-            : "";
-
-        $styleGuideRefine = $this->buildCitationStyleGuide($gayaSitasi);
-        $prompt = "Tulis DAFTAR PUSTAKA lengkap KHUSUS format {$gayaSitasi} berdasarkan naskah proposal/skripsi berjudul '{$project->judul}' (Prodi: {$project->prodi}) berikut ini.
-Asal Referensi: {$asalRef}.
-Tahun terbit referensi: minimal tahun {$tahunMin} dan maksimal tahun 2026.
-{$verifiedBlock}
-{$citationsBlock}
-{$refUploadNote}
-ATURAN MUTLAK & TEGAS (GAYA {$styleGuideRefine['label']}):
-1. WAJIB menyertakan SELURUH ENTRI REFERENSI TERVERIFIKASI di atas secara utuh tanpa mengubah judul, penulis, tahun, ataupun link DOI aslinya!
-2. WAJIB memformat SELURUH entri (termasuk referensi non-terverifikasi/tambahan) mengikuti aturan gaya {$gayaSitasi} berikut:
-   {$styleGuideRefine['bib_rule']}
-   Contoh format WAJIB: {$styleGuideRefine['bib_example']}
-   DILARANG KERAS menulis dengan gaya APA bila mahasiswa memilih gaya {$gayaSitasi}!
-3. DAFTAR PUSTAKA WAJIB 100% SINKRON dengan sitasi asli yang benar-benar muncul dalam naskah. DILARANG KERAS mengarang referensi fiktif!
-4. LANGSUNG tulis baris daftar pustaka pertama ({$styleGuideRefine['sort_instruction']}) TANPA kalimat pengantar seperti 'Berikut adalah daftar pustaka...'.
-5. DILARANG menulis placeholder atau mengarang link DOI palsu untuk buku/regulasi/laporan yang tidak memiliki DOI.
-6. Jangan gunakan tanda bintang markdown (*).
-
-NASKAH BAB I - BAB V:
-" . substr($allText, 0, 9500);
-
         try {
-            $daftarPustaka = $this->ai->generateText($prompt, $model);
-            $cleaned = $this->cleanDaftarPustaka($daftarPustaka, $tahunMin, $gayaSitasi);
-
-            // Pastikan setiap entri terverifikasi yang dikutip tidak hilang setelah proses AI
-            if (!empty($verifiedMatched)) {
-                $existingLower = strtolower($cleaned);
-                $missingVerified = [];
-                foreach ($verifiedMatched as $vm) {
-                    $doiMatch = preg_match('#https?://doi\.org/[^\s]+#i', $vm, $dm) ? strtolower($dm[0]) : strtolower(substr($vm, 0, 45));
-                    if ($doiMatch !== '' && !str_contains($existingLower, $doiMatch)) {
-                        $missingVerified[] = $vm;
-                    }
-                }
-                if (!empty($missingVerified)) {
-                    $allLines = array_values(array_filter(array_map('trim', explode("\n", trim($cleaned . "\n" . implode("\n", $missingVerified))))));
-                    $gayaLower = strtolower($gayaSitasi);
-                    if (!str_contains($gayaLower, 'ieee') && !str_contains($gayaLower, 'vancouver')) {
-                        sort($allLines, SORT_NATURAL | SORT_FLAG_CASE);
-                    }
-                    $cleaned = implode("\n", $allLines);
-                }
+            $cleaned = $this->compileCompleteProjectDaftarPustaka($project, (string) $model);
+            if ($cleaned === '') {
+                throw new Exception('Naskah bab masih kosong sehingga Daftar Pustaka belum dapat disinkronkan.');
             }
 
             $project->daftar_pustaka = $cleaned;
             $project->save();
 
+            $verifiedBank = $this->getVerifiedRefsStructured($project);
+            $dpLinesCount = count(array_filter(explode("\n", $cleaned), fn ($l) => mb_strlen(trim($l)) >= 15));
+
             if ($request->wantsJson()) {
                 return response()->json([
                     'status' => 'success',
                     'daftar_pustaka' => $project->daftar_pustaka,
-                    'verified_matched_count' => count($verifiedMatched),
+                    'verified_matched_count' => min($dpLinesCount, count($verifiedBank)),
+                    'total_references' => $dpLinesCount,
                 ]);
             }
             return back()->with('success', 'Daftar pustaka berhasil diperbarui.');
@@ -10092,6 +12045,7 @@ TEKS ASLI:
     public function generatePpt(Request $request)
     {
         $authUser = Auth::user();
+        $pptReserved = false;
         if ($authUser) {
             $access = $this->billing()->reserveToolAccess($authUser, 'ppt', 'Generator PPT Sidang');
             if (empty($access['allowed'])) {
@@ -10101,6 +12055,7 @@ TEKS ASLI:
                     'message' => $access['message'],
                 ], 402);
             }
+            $pptReserved = !empty($access['reserved']);
         }
         $model = $request->input('model', 'auto');
         $docText = '';
@@ -10263,24 +12218,24 @@ Kembalikan HANYA JSON Array valid dengan persis {$slideCount} objek slide:
                     [
                         'section' => 'Metodologi Penelitian',
                         'title' => 'Tahapan & Metode Penelitian',
-                        'subtitle' => 'Alur Kerja dan Prosedur Evaluasi',
+                        'subtitle' => 'Desain Riset, Sampel, dan Prosedur Analisis',
                         'bullets' => [
-                            'Desain penelitian dan prosedur pengumpulan dataset',
-                            'Tahapan pra-pemrosesan data dan rekayasa fitur',
-                            'Metrik evaluasi kinerja (Akurasi, Presisi, Recall, F1-Score)'
+                            'Jenis, pendekatan, dan desain penelitian pada bidang ' . $safeProdi,
+                            'Populasi, sampel/subjek penelitian, serta instrumen pengumpulan data',
+                            'Prosedur pengolahan data dan teknik pengujian/analisis ilmiah'
                         ],
-                        'speaker_notes' => 'Metodologi disusun sistematis mulai dari penyiapan data hingga validasi hasil.'
+                        'speaker_notes' => 'Metodologi disusun sistematis sesuai karakteristik keilmuan ' . $safeProdi . ' mulai dari pengumpulan data hingga pengujian hasil.'
                     ],
                     [
                         'section' => 'Hasil Penelitian',
-                        'title' => 'Hasil Pengujian & Analisis Data',
-                        'subtitle' => 'Temuan Empiris dan Capaian Kinerja',
+                        'title' => 'Temuan Utama & Analisis Data',
+                        'subtitle' => 'Ringkasan Hasil Empiris Penelitian',
                         'bullets' => [
-                            'Hasil pengujian performa model pada data uji empiris',
-                            'Perbandingan performa terhadap skenario baseline',
-                            'Tingkat akurasi dan stabilitas pengujian yang terukur'
+                            'Deskripsi karakteristik objek dan data hasil penelitian lapangan',
+                            'Hasil pengujian utama untuk menjawab setiap rumusan masalah',
+                            'Ringkasan capaian indikator dan signifikansi temuan penelitian'
                         ],
-                        'speaker_notes' => 'Berikut adalah hasil pengujian empiris yang menunjukkan performa sistem secara kuantitatif.'
+                        'speaker_notes' => 'Berikut adalah temuan empiris utama penelitian berdasarkan pengolahan data yang telah dilakukan.'
                     ],
                     [
                         'section' => 'Pembahasan',
@@ -10400,8 +12355,9 @@ Kembalikan HANYA JSON Array valid dengan persis {$slideCount} objek slide:
                 'saved_ppt' => $savedDeck,
             ]);
         } catch (\Throwable $e) {
-            // JANGAN lempar error yang memunculkan alert 'Gagal menyusun slide PPT.'
-            // Selalu fallback ke slide terstruktur akademik sejumlah $slideCount agar pengalaman pengguna selalu mulus!
+            if ($authUser && $pptReserved) {
+                $this->billing()->releaseToolReservation($authUser, 'ppt');
+            }
             $finalTitle = $docTitle ?: 'Presentasi Sidang Skripsi';
             $fallbackSlides = $buildDefaultSlides($docTitle, $projProdi, $slideCount);
             $projIdForSave = $request->filled('project_id') ? (int) $request->input('project_id') : null;
@@ -10471,6 +12427,7 @@ Kembalikan HANYA JSON Array valid dengan persis {$slideCount} objek slide:
                 session([
                     'defense_doc_context' => $docContextDigest,
                     'defense_doc_title' => $docTitle,
+                    'defense_eval_authorized' => true,
                 ]);
 
                 $personaDesc = match ($modeDosen) {
@@ -10546,6 +12503,20 @@ FORMAT OUTPUT WAJIB: Kembalikan HANYA JSON Array murni berisi {$jumlahSoal} obje
                     'mode_dosen' => $modeDosen,
                     'questions' => $questions,
                 ]);
+            }
+
+            if ($authUser && !session('defense_eval_authorized')) {
+                $accessEval = $this->billing()->reserveToolAccess($authUser, 'defense', 'Evaluasi Simulasi Sidang AI');
+                if (empty($accessEval['allowed'])) {
+                    return response()->json([
+                        'status' => 'upgrade_required',
+                        'reason' => $accessEval['reason'] ?? 'free_tool_limit',
+                        'message' => $accessEval['message'],
+                    ], 402);
+                }
+                $defenseReserved = !empty($accessEval['reserved']);
+            } else {
+                session()->forget('defense_eval_authorized');
             }
 
             $qaList = $request->input('qa_list', []);
