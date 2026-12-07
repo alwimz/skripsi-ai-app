@@ -971,6 +971,36 @@ class GeneratorController extends Controller
     /**
      * Terjemahkan judul/istilah akademik Indonesia ke Bahasa Inggris akademik bersih untuk pencarian jurnal Internasional & halaman ABSTRACT.
      */
+    /**
+     * Kapitalisasi judul dokumen ilmiah (Cover, Lembar Pengesahan, Abstrak) dengan tetap menjaga simbol kimia/ilmiah
+     * yang wajib peka huruf besar-kecil seperti "pH" (tidak pernah berubah menjadi "PH"), "mAP", "pKa", "HbA1c", "SpO2", "VO2max".
+     */
+    public static function formatAcademicUppercaseTitle(string $title): string
+    {
+        $clean = trim(preg_replace('/\s+/', ' ', $title));
+        if ($clean === '') {
+            return '';
+        }
+        $hadPh = (bool) preg_match('/\bpH\b/', $clean)
+            || (bool) preg_match('/\b(?:sensor|kadar|nilai|parameter|derajat|keasaman|suhu|salinitas|larutan|air)[^.\n]{0,35}\bPH\b/iu', $clean);
+        $upper = mb_strtoupper($clean, 'UTF-8');
+        if ($hadPh) {
+            $upper = (string) preg_replace('/\bPH\b/u', 'pH', $upper);
+        }
+        $sciMap = [
+            '/\bHBA1C\b/u' => 'HbA1c',
+            '/\bSPO2\b/u' => 'SpO2',
+            '/\bVO2MAX\b/u' => 'VO2max',
+            '/\bPKA\b/u' => 'pKa',
+        ];
+        foreach ($sciMap as $rx => $rep) {
+            if (preg_match(str_replace('/u', '/iu', $rx), $clean)) {
+                $upper = (string) preg_replace($rx, $rep, $upper);
+            }
+        }
+        return $upper;
+    }
+
     public static function translateAcademicIndonesianToEnglish(string $text): string
     {
         $clean = trim(preg_replace('/\s+/', ' ', $text));
@@ -978,8 +1008,37 @@ class GeneratorController extends Controller
             return '';
         }
 
+        // Normalisasi frasa sensor multi-parameter agar urutan kata bahasa Inggris alami ("Sensor Suhu, pH, serta Salinitas" -> "Temperature, pH, and Salinity Sensors")
+        $pre = (string) preg_replace_callback(
+            '/\bsensor\s+suhu\s*,\s*ph\s*,?\s*(?:serta|dan)\s+salinitas\b/iu',
+            static fn () => 'Temperature, pH, and Salinity Sensors',
+            $clean
+        );
+
         // Kamus frasa panjang akademik terlebih dahulu (case-insensitive)
         $phraseMap = [
+            'pengembangan sistem monitoring' => 'Development of a Monitoring System for',
+            'rancang bangun sistem monitoring' => 'Design and Development of a Monitoring System for',
+            'perancangan sistem monitoring' => 'Design of a Monitoring System for',
+            'sistem monitoring kualitas air tambak rumput laut' => 'Seaweed Pond Water Quality Monitoring System',
+            'kualitas air tambak rumput laut' => 'Seaweed Pond Water Quality',
+            'kualitas air tambak udang' => 'Shrimp Pond Water Quality',
+            'kualitas air tambak' => 'Aquaculture Pond Water Quality',
+            'tambak rumput laut' => 'Seaweed Pond',
+            'tambak udang' => 'Shrimp Pond',
+            'rumput laut' => 'Seaweed',
+            'kualitas air' => 'Water Quality',
+            'kualitas udara' => 'Air Quality',
+            'berbasis internet of things' => 'Based on the Internet of Things',
+            'berbasis iot' => 'Based on IoT',
+            'dengan metode prototyping' => 'Using the Prototyping Method',
+            'menggunakan metode prototyping' => 'Using the Prototyping Method',
+            'metode prototyping' => 'Prototyping Method',
+            'evaluasi akurasi' => 'Accuracy Evaluation of',
+            'akurasi sensor' => 'Sensor Accuracy',
+            'pengujian fungsionalitas' => 'Functionality Testing',
+            'sistem informasi manajemen' => 'Management Information System',
+            'sistem informasi geografis' => 'Geographic Information System',
             'pendidikan agama islam' => 'Islamic Religious Education',
             'budi pekerti' => 'Character Ethics',
             'pembelajaran berdiferensiasi' => 'Differentiated Instruction',
@@ -1058,7 +1117,7 @@ class GeneratorController extends Controller
             'analisis empiris' => 'Empirical Analysis',
         ];
 
-        $out = $clean;
+        $out = $pre;
         foreach ($phraseMap as $idPhrase => $enPhrase) {
             $out = (string) preg_replace('/\b' . preg_quote($idPhrase, '/') . '\b/iu', $enPhrase, $out);
         }
@@ -1144,6 +1203,31 @@ class GeneratorController extends Controller
             'penyakit' => 'Disease',
             'pendapatan' => 'Income',
             'pertumbuhan' => 'Growth',
+            'monitoring' => 'Monitoring',
+            'pemantauan' => 'Monitoring',
+            'akurasi' => 'Accuracy',
+            'sensor' => 'Sensor',
+            'suhu' => 'Temperature',
+            'salinitas' => 'Salinity',
+            'kekeruhan' => 'Turbidity',
+            'kelembapan' => 'Humidity',
+            'oksigen' => 'Oxygen',
+            'terlarut' => 'Dissolved',
+            'air' => 'Water',
+            'udara' => 'Air',
+            'tanah' => 'Soil',
+            'tambak' => 'Aquaculture Pond',
+            'budidaya' => 'Cultivation',
+            'perikanan' => 'Fisheries',
+            'kelautan' => 'Marine',
+            'serta' => 'and',
+            'berbasis' => 'Based on',
+            'otomatis' => 'Automatic',
+            'mikrokontroler' => 'Microcontroller',
+            'notifikasi' => 'Notification',
+            'purwarupa' => 'Prototype',
+            'prototipe' => 'Prototype',
+            'ph' => 'pH',
         ];
 
         $tokens = preg_split('/(\s+|[,:;\-\(\)\/]+)/u', $out, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$out];
@@ -2018,6 +2102,9 @@ class GeneratorController extends Controller
         $b3 = trim(strip_tags((string) ($project->bab3_content ?? '')));
         if ($b3 !== '') {
             $b3Snippets = [];
+            if (preg_match('/((?:3\.[1-4]|[A-D]\.)?\s*(?:Waktu\s+dan\s+Tempat|Lokasi\s+dan\s+Waktu|Tempat\s+dan\s+Waktu)[^\n]*\n[\s\S]{20,1100}?)(?=\n\s*(?:3\.[2-9]|[B-H]\.\s+|Tabel\s+3\.)|$)/i', $b3, $mLoc)) {
+                $b3Snippets[] = trim($mLoc[1]);
+            }
             if (preg_match('/((?:3\.[1-4]|[A-D]\.)?\s*(?:Populasi\s+dan\s+Sampel|Sumber\s+(?:dan\s+Teknik\s+Pengumpulan\s+)?(?:Data|Dataset)|Subjek|Dataset)[^\n]*\n[\s\S]{25,2800}?)(?=\n\s*(?:3\.[3-9]|[C-H]\.\s+)|$)/i', $b3, $m)) {
                 $b3Snippets[] = trim($m[1]);
             }
@@ -2029,7 +2116,7 @@ class GeneratorController extends Controller
             }
             // Ekstrak semua kalimat Bab III yang menyebut angka ukuran dataset/sampel, kosakata, stemming, split & ambang batas agar TIDAK terpotong
             $b3NumericFacts = [];
-            if (preg_match_all('/[^.\n]*(?:\b\d{1,3}(?:\.\d{3})+\b|\brasio\s+\d+:\d+\b|\bdata\s+latih\b|\bdata\s+uji\b|\bdataset\s+final\b|\bkosakata\b|\bstemming\b|\bterm\b|\bblack-?box\b|\bSUS\b|\bsampel\s+(?:sebanyak|sejumlah|berjumlah)\s+\d+)[^.\n]*\./iu', $b3, $mFacts)) {
+            if (preg_match_all('/[^.\n]*(?:\b\d{1,3}(?:\.\d{3})+\b|\brasio\s+\d+:\d+\b|\bdata\s+latih\b|\bdata\s+uji\b|\bdataset\s+final\b|\bkosakata\b|\bstemming\b|\bterm\b|\bblack-?box\b|\bSUS\b|\btitik\s+(?:waktu|pengukuran)\b|\bberlokasi\s+di\b|\bsampel\s+(?:sebanyak|sejumlah|berjumlah)\s+\d+)[^.\n]*\./iu', $b3, $mFacts)) {
                 $b3NumericFacts = array_slice(array_values(array_unique(array_map(fn ($s) => trim(preg_replace('/\s+/', ' ', $s)), $mFacts[0]))), 0, 16);
             }
             if (!empty($b3NumericFacts)) {
@@ -3115,14 +3202,17 @@ class GeneratorController extends Controller
                 if ($inCode) {
                     continue;
                 }
-                if (preg_match('/^(?:\*{1,2}|<strong[^>]*>)?Tabel\s+(\d+\.\d+[\w\.\-]*)\s*[:\-\s]*(.*?)(?:\*{1,2}|<\/strong>)?$/i', $trimmed, $m)) {
-                    $rawTitle = trim(ltrim($m[2], ":- \t"));
-                    if (mb_strlen($rawTitle) > 115 || preg_match('/^(?:memperlihatkan|menunjukkan|dapat dilihat|mengindikasikan|membuktikan|menjelaskan|menerangkan)\b|\b(?:menunjukkan bahwa|dapat dilihat|berdasarkan tabel|terlihat pada)\b/i', $rawTitle)) {
+                if (!self::isActualTableCaptionLine($trimmed)) {
+                    continue;
+                }
+                $cleanTrim = trim(preg_replace('/^(?:\*{1,2}|<b[^>]*>|<strong[^>]*>)+|(?:\*{1,2}|<\/b>|<\/strong>)+$/iu', '', $trimmed));
+                if (preg_match('/^Tabel\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.*)$/iu', $cleanTrim, $m)) {
+                    $num = $m[1];
+                    if (isset($seen[$num])) {
                         continue;
                     }
-                    $num = $m[1];
-                    if (isset($seen[$num])) continue;
                     $seen[$num] = true;
+                    $rawTitle = trim(ltrim($m[2], ":- \t"));
                     $title = $rawTitle ?: "Tabel {$num}";
                     $estPage = min($pageMap[$key]['end'], $basePage + (int) floor(($lIdx / $totalLines) * $chapPages));
                     $tables[] = ['label' => "Tabel {$num} {$title}", 'page' => (string) $estPage];
@@ -3294,9 +3384,9 @@ class GeneratorController extends Controller
         if ($decisionIdx >= 0 && $idx === $decisionIdx) {
             return 'decision';
         }
-        // Input & Output Sistem menggunakan Jajar Genjang ANSI (penyusunan laporan penelitian dikecualikan)
+        // Input & Output Sistem menggunakan Jajar Genjang ANSI (termasuk Pembacaan Data Sensor & Penyajian Data Antarmuka Web)
         if (!preg_match('/penyusunan\s+laporan|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i', $lower)
-            && preg_match('/\b(input|output|masukan|keluaran|unggah\s+data|tampilkan\s+hasil|menampilkan\s+hasil|visualisasi\s+hasil|hasil\s+klasifikasi\s+pada|dataset|akuisisi\s+data)\b/i', $lower)) {
+            && preg_match('/\b(input|output|masukan|keluaran|unggah\s+data|pembacaan\s+(?:data|sensor|nilai|suhu)|penyajian\s+(?:data|informasi|hasil)|tampilkan\s+(?:hasil|data)|menampilkan\s+(?:hasil|data|notifikasi|peringatan|informasi)|visualisasi\s+hasil|hasil\s+klasifikasi\s+pada|dataset|akuisisi\s+data)\b/i', $lower)) {
             return 'io';
         }
         if (preg_match('/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|perancangan\s+sistem|tokeniz|stemming/i', $lower)) {
@@ -3788,7 +3878,45 @@ class GeneratorController extends Controller
             $cleaned[] = $cn;
         }
 
-        return $cleaned;
+        // Bersihkan cabang negatif/error/retry yang tertulis lurus di bawah belah ketupat validasi '?'
+        // (karena panah 'Tidak' dari belah ketupat sudah otomatis berputar balik ke langkah pembacaan/input di atasnya,
+        // sehingga jalur lurus ke bawah 'Ya' tidak boleh masuk ke kotak "Penandaan Data Tidak Valid" atau menumpuk "Ya: ..." lalu "Tidak: ...")
+        $normalizedFlow = [];
+        $nClean = count($cleaned);
+        for ($i = 0; $i < $nClean; $i++) {
+            $cur = $cleaned[$i];
+            $prev = !empty($normalizedFlow) ? $normalizedFlow[count($normalizedFlow) - 1] : '';
+            $prevIsDecision = str_contains($prev, '?');
+
+            // 1. Jika kotak saat ini diawali "Tidak: ..." tepat setelah belah ketupat atau setelah kotak "Ya: ...", lewati (sudah diwakili panah balik 'Tidak')
+            if (preg_match('/^(?:tidak|no)\s*[:\-]\s*/iu', $cur) && ($prevIsDecision || ($i >= 2 && str_contains($cleaned[$i - 2], '?')))) {
+                continue;
+            }
+            // 2. Jika belah ketupat merupakan pertanyaan validasi positif ("...Valid?", "...Sesuai Spesifikasi?", "...Lengkap?"),
+            //    maka kotak tepat di bawahnya (jalur 'Ya') TIDAK BOLEH berisi penanganan data tidak valid / pengulangan pembacaan!
+            if ($prevIsDecision
+                && !preg_match('/abnormal|tidak\s+valid|gagal|error|melebihi|di\s+luar\s+rentang/iu', $prev)
+                && preg_match('/^(?:penandaan\s+data\s+tidak\s+valid|data\s+tidak\s+valid|ulangi\s+pembacaan|pengulangan\s+pembacaan|kembali\s+ke\s+(?:input|pembacaan))/iu', $cur)
+            ) {
+                continue;
+            }
+            // 3. Hilangkan awalan "Ya: " pada kotak tepat di bawah belah ketupat karena garis panah bawah sudah berlabel "Ya"
+            if ($prevIsDecision && preg_match('/^(?:ya|yes)\s*[:\-]\s*(.+)$/iu', $cur, $mYes)) {
+                $cur = trim($mYes[1]);
+            }
+            // 4. Jika tepat sebelum [Selesai] ada kotak pasif observasi manusia ("Pengguna Memantau Nilai...") padahal kotak sebelumnya sudah Output Antarmuka Web, rapikan
+            $isNextEnd = ($i + 1 < $nClean) && preg_match('/^(?:selesai|end|finish)$/iu', $cleaned[$i + 1]);
+            if ($isNextEnd
+                && preg_match('/^(?:pengguna|pembudidaya|user)\s+(?:memantau|melihat|menerima\s+informasi)\b/iu', $cur)
+                && preg_match('/\b(?:penyajian\s+data|antarmuka|output|menampilkan|visualisasi)\b/iu', $prev)
+            ) {
+                continue;
+            }
+
+            $normalizedFlow[] = $cur;
+        }
+
+        return $normalizedFlow;
     }
 
     /**
@@ -8381,32 +8509,8 @@ ATURAN REVISI (SANGAT KETAT):
                 $colCount = $maxCols;
                 $isFirstColNo = preg_match('/^(no|no\.?|#)$/i', trim($rows[0][0] ?? ''));
 
-                // Distribusi lebar kolom cerdas untuk SEMUA jumlah kolom (2 sampai 10+ kolom)
-                $colWidths = [];
-                if ($colCount === 6) {
-                    $colWidths = $isFirstColNo ? ['6%', '18%', '22%', '18%', '16%', '20%'] : ['16%', '19%', '17%', '16%', '16%', '16%'];
-                } elseif ($colCount === 5) {
-                    $colWidths = $isFirstColNo ? ['6%', '22%', '24%', '24%', '24%'] : ['16%', '21%', '21%', '21%', '21%'];
-                } elseif ($colCount === 4) {
-                    $colWidths = $isFirstColNo ? ['7%', '31%', '31%', '31%'] : ['25%', '25%', '25%', '25%'];
-                } elseif ($colCount === 3) {
-                    $colWidths = $isFirstColNo ? ['8%', '46%', '46%'] : ['34%', '33%', '33%'];
-                } elseif ($colCount === 2) {
-                    $colWidths = ['38%', '62%'];
-                } else {
-                    if ($isFirstColNo && $colCount > 1) {
-                        $rem = round(94 / ($colCount - 1), 2);
-                        $colWidths[] = '6%';
-                        for ($i = 1; $i < $colCount; $i++) {
-                            $colWidths[] = $rem . '%';
-                        }
-                    } else {
-                        $eq = round(100 / max(1, $colCount), 2);
-                        for ($i = 0; $i < $colCount; $i++) {
-                            $colWidths[] = $eq . '%';
-                        }
-                    }
-                }
+                // Distribusi lebar kolom cerdas berbasis profil isi sel (mendukung tabel jadwal Bulan ke-1..6, Black-Box, Akurasi Sensor 8 kolom, dst.)
+                $colWidths = $this->computeSmartAcademicColumnPercentages($rows, $colCount, (bool) $isFirstColNo);
 
                 $totalTableChars = 0;
                 foreach ($rows as $rCheck) {
@@ -8416,10 +8520,10 @@ ATURAN REVISI (SANGAT KETAT):
                 }
                 // Tabel ringkas (<= 8 baris) dijaga utuh 1 halaman agar header tidak yatim atau menyisakan 1 baris di halaman berikutnya
                 $avoidSplit = (count($rows) <= 8 && $totalTableChars <= 950) ? 'page-break-inside:avoid;' : 'page-break-inside:auto;';
-                $fontSize = ($colCount >= 6) ? '8.5pt' : (($colCount === 5) ? '9pt' : '10pt');
-                $headerSize = ($colCount >= 6) ? '9pt' : (($colCount === 5) ? '9.5pt' : '10pt');
+                $fontSize = ($colCount >= 7) ? '8pt' : (($colCount === 6) ? '8.5pt' : (($colCount === 5) ? '9pt' : '10pt'));
+                $headerSize = ($colCount >= 7) ? '8.2pt' : (($colCount === 6) ? '8.8pt' : (($colCount === 5) ? '9.5pt' : '10pt'));
                 $lineHeight = '1.25';
-                $cellPadding = ($colCount >= 5) ? '4.5pt 5pt' : '5.5pt 7pt';
+                $cellPadding = ($colCount >= 7) ? '3.5pt 4pt' : (($colCount >= 5) ? '4.5pt 5pt' : '5.5pt 7pt');
 
                 if (!empty($pendingTableCaption)) {
                     $tblTocAttr = '';
@@ -8439,7 +8543,8 @@ ATURAN REVISI (SANGAT KETAT):
                         foreach ($cols as $cIdx => $col) {
                             $cleanCol = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $col)));
                             $wStyle = isset($colWidths[$cIdx]) ? "width:{$colWidths[$cIdx]};" : "";
-                            $html .= "<th style='{$wStyle} padding:{$cellPadding}; font-weight:bold; text-align:center; vertical-align:middle; border:0.75pt solid #000000; border-bottom:1.2pt solid #000000; line-height:{$lineHeight}; font-size:{$headerSize}; word-break:normal; overflow-wrap:break-word; background:#f1f5f9;'>" . $this->pdfSafeText($cleanCol) . "</th>";
+                            $thSafe = preg_replace('/([A-Za-zÀ-ÿ])\/([A-Za-zÀ-ÿ])/u', '$1/&#8203;$2', $this->pdfSafeText($cleanCol));
+                            $html .= "<th style='{$wStyle} padding:{$cellPadding}; font-weight:bold; text-align:center; vertical-align:middle; border:0.75pt solid #000000; border-bottom:1.2pt solid #000000; line-height:{$lineHeight}; font-size:{$headerSize}; word-break:normal; overflow-wrap:normal; background:#f1f5f9;'>" . $thSafe . "</th>";
                         }
                         $html .= "</tr></thead><tbody>";
                     } else {
@@ -8448,10 +8553,14 @@ ATURAN REVISI (SANGAT KETAT):
                         foreach ($cols as $cIdx => $col) {
                             $cleanCol = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $col)));
                             $isNum = ($cIdx === 0 && preg_match('/^\d+$/', $cleanCol));
+                            $isCheckmark = preg_match('/^(?:✓|✔|v|x|\-)$/iu', trim($cleanCol));
                             $isMetric = preg_match('/^[\d\s,.\-%—\(\)<>±≤≥]+$/u', $cleanCol);
-                            $align = ($isNum || $isMetric) ? 'center' : 'left';
+                            $align = ($isNum || $isMetric || $isCheckmark) ? 'center' : 'left';
                             $wStyle = isset($colWidths[$cIdx]) ? "width:{$colWidths[$cIdx]};" : "";
-                            $html .= "<td style='{$wStyle} padding:{$cellPadding}; text-align:{$align}; vertical-align:top; border:0.65pt solid #000000; line-height:{$lineHeight}; font-size:{$fontSize}; word-wrap:break-word; overflow-wrap:break-word; background:{$rowBg};'>" . $this->pdfSafeText($cleanCol) . "</td>";
+                            $hasLongIdentifier = (bool) preg_match('/\S{19,}/u', $cleanCol);
+                            $wrapCss = $hasLongIdentifier ? 'word-wrap:break-word; overflow-wrap:break-word;' : 'word-break:normal; overflow-wrap:normal;';
+                            $tdSafe = preg_replace('/([A-Za-zÀ-ÿ])\/([A-Za-zÀ-ÿ])/u', '$1/&#8203;$2', $this->pdfSafeText($cleanCol));
+                            $html .= "<td style='{$wStyle} padding:{$cellPadding}; text-align:{$align}; vertical-align:top; border:0.65pt solid #000000; line-height:{$lineHeight}; font-size:{$fontSize}; {$wrapCss} background:{$rowBg};'>" . $tdSafe . "</td>";
                         }
                         $html .= "</tr>";
                     }
@@ -8715,6 +8824,98 @@ ATURAN REVISI (SANGAT KETAT):
      * Format nama prodi/kampus di dalam kalimat narasi agar Title Case rapi ("Pendidikan Agama Islam", bukan "PENDIDIKAN AGAMA ISLAM" atau "informatika"),
      * tetap menjaga akronim resmi tetap kapital.
      */
+    /**
+     * Hitung persentase lebar kolom tabel akademik secara adaptif dari isi sel nyata:
+     * - Kolom 'No' cukup 5%
+     * - Kolom centang jadwal ('Bulan ke-1..6' berisi '✓'/'-') cukup 8.5% sehingga kolom 'Kegiatan' mendapat ~44%
+     * - Kolom status pendek ('Status' berisi 'Valid'/'Lulus') cukup 9.5% sehingga kolom 'Modul/Skenario Uji' tidak memenggal kata
+     */
+    private function computeSmartAcademicColumnPercentages(array $rows, int $colCount, bool $isFirstColNo): array
+    {
+        if ($colCount === 2) {
+            return ['36%', '64%'];
+        }
+        if ($colCount === 3) {
+            return $isFirstColNo ? ['7%', '43%', '50%'] : ['32%', '34%', '34%'];
+        }
+        if ($colCount === 4) {
+            return $isFirstColNo ? ['6%', '30%', '34%', '30%'] : ['24%', '28%', '24%', '24%'];
+        }
+
+        $bodyRows = array_slice($rows, 1);
+        $weights = [];
+        $fixed = array_fill(0, $colCount, null);
+
+        if ($isFirstColNo) {
+            $fixed[0] = 5.0;
+        }
+
+        for ($c = ($isFirstColNo ? 1 : 0); $c < $colCount; $c++) {
+            $hdr = trim((string) ($rows[0][$c] ?? ''));
+            $maxBodyLen = 0;
+            $sumBodyLen = 0;
+            $bodyCnt = 0;
+            $maxWordLen = 0;
+            foreach (preg_split('/[\s\/\-]+/u', $hdr) ?: [] as $hw) {
+                $maxWordLen = max($maxWordLen, mb_strlen($hw, 'UTF-8'));
+            }
+            foreach ($bodyRows as $br) {
+                $val = trim(strip_tags((string) ($br[$c] ?? '')));
+                $len = mb_strlen($val, 'UTF-8');
+                $maxBodyLen = max($maxBodyLen, $len);
+                $sumBodyLen += $len;
+                $bodyCnt++;
+                foreach (preg_split('/[\s\/\-]+/u', $val) ?: [] as $bw) {
+                    $maxWordLen = max($maxWordLen, mb_strlen($bw, 'UTF-8'));
+                }
+            }
+            $avgBodyLen = $bodyCnt > 0 ? ($sumBodyLen / $bodyCnt) : 8.0;
+
+            // Kolom jadwal/centang (mis. Bulan ke-1..6 dengan isi '✓' atau '-')
+            if ($maxBodyLen <= 2 && preg_match('/^(?:bulan|minggu|pekan|tahap|siklus|\d+)\b/iu', $hdr)) {
+                $fixed[$c] = $colCount >= 8 ? 7.5 : 8.5;
+                continue;
+            }
+            // Kolom status pendek pada tabel >= 5 kolom (mis. 'Valid' / 'Lulus')
+            if ($colCount >= 5 && $maxBodyLen <= 6 && preg_match('/^(?:status|ket\.?|hasil\s+uji)$/iu', $hdr)) {
+                $fixed[$c] = 9.0;
+                continue;
+            }
+
+            // Bobot gabungan panjang kata terpanjang (agar kata seperti 'Konduktivitas' / 'Refraktometer' muat utuh) + rata-rata panjang narasi sel
+            $weights[$c] = max(6.0, ($maxWordLen * 0.95) + (sqrt($avgBodyLen + 4.0) * 3.1));
+        }
+
+        $usedFixed = 0.0;
+        foreach ($fixed as $fv) {
+            if ($fv !== null) {
+                $usedFixed += $fv;
+            }
+        }
+        $avail = max(15.0, 100.0 - $usedFixed);
+        $sumW = array_sum($weights);
+        $minFlex = $colCount >= 8 ? 9.5 : ($colCount === 7 ? 10.5 : 12.0);
+
+        $pcts = [];
+        if ($sumW <= 0.0) {
+            $unfixedCnt = max(1, count(array_filter($fixed, static fn ($x) => $x === null)));
+            for ($c = 0; $c < $colCount; $c++) {
+                $pcts[$c] = $fixed[$c] ?? round($avail / $unfixedCnt, 2);
+            }
+        } else {
+            $rawFlex = [];
+            foreach ($weights as $c => $w) {
+                $rawFlex[$c] = max($minFlex, ($w / $sumW) * $avail);
+            }
+            $rawSum = max(0.01, array_sum($rawFlex));
+            for ($c = 0; $c < $colCount; $c++) {
+                $pcts[$c] = $fixed[$c] ?? round(($rawFlex[$c] / $rawSum) * $avail, 2);
+            }
+        }
+
+        return array_map(static fn (float $v): string => $v . '%', $pcts);
+    }
+
     private function formatAcademicSentenceCaseLabel(string $raw): string
     {
         $clean = trim(preg_replace('/\s+/', ' ', $raw));
@@ -9013,30 +9214,9 @@ ATURAN REVISI (SANGAT KETAT):
                 $isFirstColNo = preg_match('/^(no|no\.?|#)$/i', trim($rows[0][0] ?? ''));
                 $printableCm = max(10.0, 21.0 - $this->docxMarginLeftCm - $this->docxMarginRightCm);
                 $totalWidthTwips = (int) round(Converter::cmToTwip($printableCm));
-                // Distribusi proporsional lebar kolom Word sesuai jumlah kolom agar kolom narasi luas & rapi
-                $pctMap = [];
-                if ($maxCols === 6) {
-                    $pctMap = $isFirstColNo ? [0.06, 0.16, 0.22, 0.14, 0.16, 0.26] : [0.16, 0.19, 0.17, 0.16, 0.16, 0.16];
-                } elseif ($maxCols === 5) {
-                    $pctMap = $isFirstColNo ? [0.07, 0.20, 0.27, 0.23, 0.23] : [0.16, 0.21, 0.21, 0.21, 0.21];
-                } elseif ($maxCols === 4) {
-                    $pctMap = $isFirstColNo ? [0.08, 0.28, 0.34, 0.30] : [0.24, 0.28, 0.24, 0.24];
-                } elseif ($maxCols === 3) {
-                    $pctMap = $isFirstColNo ? [0.08, 0.42, 0.50] : [0.30, 0.35, 0.35];
-                } elseif ($maxCols === 2) {
-                    $pctMap = [0.36, 0.64];
-                } else {
-                    if ($isFirstColNo && $maxCols > 1) {
-                        $pctMap[] = 0.06;
-                        for ($i = 1; $i < $maxCols; $i++) {
-                            $pctMap[] = 0.94 / ($maxCols - 1);
-                        }
-                    } else {
-                        for ($i = 0; $i < $maxCols; $i++) {
-                            $pctMap[] = 1.0 / max(1, $maxCols);
-                        }
-                    }
-                }
+                // Distribusi proporsional lebar kolom Word berbasis profil isi sel (seragam dengan PDF)
+                $smartPctStrings = $this->computeSmartAcademicColumnPercentages($rows, $maxCols, (bool) $isFirstColNo);
+                $pctMap = array_map(static fn (string $s): float => max(0.04, ((float) rtrim($s, '%')) / 100.0), $smartPctStrings);
                 $colTwips = array_map(fn($p) => max(480, (int) round($totalWidthTwips * $p)), $pctMap);
 
                 // Tabel Akademik Bergaris Lengkap (Full-Grid Crisp Table Seragam dengan PDF & Web Preview + Anti-Orphan Header)
@@ -9617,7 +9797,7 @@ ATURAN REVISI (SANGAT KETAT):
         $findingId = '';
         $findingEn = '';
         $isNegativeOrAblation = static function (string $s): bool {
-            return (bool) preg_match('/\b(?:tanpa\s+|turun\s+menjadi|penurunan\s+sebesar|lebih\s+rendah|dapat\s+menyesatkan|mengabaikan\s+kelas|sebaliknya|namun\s+perlu\s+dicatat|perbedaan\s+kecil\s+tersebut)\b/i', $s);
+            return (bool) preg_match('/\b(?:tanpa\s+|turun\s+menjadi|penurunan\s+sebesar|lebih\s+rendah|dapat\s+menyesatkan|mengabaikan\s+kelas|sebaliknya|namun\s+perlu\s+dicatat|perbedaan\s+kecil\s+tersebut|dihitung\s+dengan\s+rumus|menggunakan\s+rumus|dirumuskan\s+sebagai|adalah\s+skor\s+jawaban\s+responden|ambang\s+penerimaan\s+minimal\s+\d+\s+yang\s+menunjukkan)\b|=\s*\(\(R1/iu', $s);
         };
         if ($b4 !== '') {
             $b4Sents = preg_split('/(?<=[.!?])\s+(?=[A-ZÀ-Ÿ])|\n+/', $b4) ?: [];
@@ -9653,10 +9833,11 @@ ATURAN REVISI (SANGAT KETAT):
             $findingId = rtrim(trim($firstSent), '.') . '.';
         }
 
+        $prodiLabelId = $this->formatAcademicSentenceCaseLabel($prodi);
         if ($findingId !== '') {
-            $idBody = "Penelitian ini bertujuan untuk menganalisis dan menjawab permasalahan pada topik \"{$cleanJudul}\". Pendekatan yang diterapkan adalah metode {$metodeAktual}{$samplePhraseId} melalui tahapan pengumpulan, pengolahan, dan pengujian data secara sistematis. {$findingId} Temuan penelitian ini diharapkan memberikan kontribusi teoretis serta rekomendasi praktis bagi pengembangan keilmuan pada Program Studi {$prodi}.";
+            $idBody = "Penelitian ini bertujuan untuk menganalisis dan menjawab permasalahan pada topik \"{$cleanJudul}\". Pendekatan yang diterapkan adalah metode {$metodeAktual}{$samplePhraseId} melalui tahapan pengumpulan, pengolahan, dan pengujian data secara sistematis. {$findingId} Temuan penelitian ini diharapkan memberikan kontribusi teoretis serta rekomendasi praktis bagi pengembangan keilmuan pada Program Studi {$prodiLabelId}.";
         } else {
-            $idBody = "Penelitian ini bertujuan untuk menginvestigasi, menganalisis, dan menyelesaikan permasalahan pada topik \"{$cleanJudul}\". Metode penelitian yang diterapkan adalah {$metodeAktual}{$samplePhraseId} melalui prosedur pengumpulan, pengolahan, dan pengujian data empiris secara sistematis. Hasil penelitian menunjukkan bahwa pendekatan yang diterapkan mampu menjawab seluruh rumusan masalah secara terukur, memberikan evaluasi kinerja yang valid, serta menghasilkan kontribusi teoretis dan praktis bagi pengembangan keilmuan pada Program Studi {$prodi}.";
+            $idBody = "Penelitian ini bertujuan untuk menginvestigasi, menganalisis, dan menyelesaikan permasalahan pada topik \"{$cleanJudul}\". Metode penelitian yang diterapkan adalah {$metodeAktual}{$samplePhraseId} melalui prosedur pengumpulan, pengolahan, dan pengujian data empiris secara sistematis. Hasil penelitian menunjukkan bahwa pendekatan yang diterapkan mampu menjawab seluruh rumusan masalah secara terukur, memberikan evaluasi kinerja yang valid, serta menghasilkan kontribusi teoretis dan praktis bagi pengembangan keilmuan pada Program Studi {$prodiLabelId}.";
         }
 
         // Ringkasan angka metrik untuk ABSTRACT Bahasa Inggris lintas semua jurusan (bebas spasi sebelum '%')
@@ -9674,9 +9855,13 @@ ATURAN REVISI (SANGAT KETAT):
         } elseif ($b4 !== '' && preg_match('/(?:R²|R-?Square)\s*(?:sebesar|=)\s*(0[,\.]\d{2,4}|\d{1,2}[,\.]\d{1,2}\s*(?:%|persen))/i', $b4, $mr)) {
             $r2Val = $normPct($mr[1]);
             $findingEn = "Empirical testing confirms a statistically significant effect with a coefficient of determination (R-Square) of {$r2Val}.";
-        } elseif ($b4 !== '' && preg_match('/(?:skor\s+(?:SUS|System\s+Usability\s+Scale)|black-?box[^.\n]{0,40}keberhasilan)\s*(?:sebesar|mencapai|=)?\s*(\d{1,3}(?:[,\.]\d{1,2})?\s*(?:%|persen)?)/i', $b4, $msus)) {
+        } elseif ($b4 !== '' && (
+            preg_match('/(?:rata-rata\s+skor\s+SUS|skor\s+SUS\s+rata-rata)[^.\n]{0,60}?\b(\d{2}(?:[,\.]\d{1,2})?)\b/i', $b4, $msus)
+            || preg_match('/(?:skor\s+(?:SUS|System\s+Usability\s+Scale)|black-?box[^.\n]{0,40}keberhasilan)\s*(?:sebesar|mencapai|=)?\s*(\d{1,3}(?:[,\.]\d{1,2})?\s*(?:%|persen)?)/i', $b4, $msus)
+        )) {
             $susVal = $normPct($msus[1]);
-            $findingEn = "System evaluation confirms functional reliability and user feasibility, achieving an evaluation score of {$susVal}.";
+            $bbNote = preg_match('/black-?box[^.\n]{0,65}\b100\s*(?:%|persen)/i', $b4) ? '100% black-box functional validity and ' : '';
+            $findingEn = "System evaluation confirms functional reliability and user feasibility, achieving {$bbNote}an evaluation score of {$susVal}.";
         } elseif ($b4 !== '' && preg_match('/(?:nilai\s+)?p(?:-?value)?\s*(?:sebesar|=|<|≤)\s*(0[,\.]\d{2,4})/i', $b4, $mp)) {
             $pVal = str_replace(',', '.', trim($mp[1]));
             $findingEn = "Statistical testing confirms a significant association among the studied variables (p = {$pVal}).";
@@ -9691,6 +9876,13 @@ ATURAN REVISI (SANGAT KETAT):
 
         // Bangun Kata Kunci berupa Frasa Akademik Multi-Kata yang utuh & bermakna dari judul (bukan potongan kata tunggal seperti "Klasifikasi, Multikelas, Komentar")
         $phrasePatterns = [
+            'sistem monitoring' => ['Sistem Monitoring', 'Monitoring System'],
+            'kualitas air' => ['Kualitas Air', 'Water Quality'],
+            'tambak rumput laut' => ['Tambak Rumput Laut', 'Seaweed Pond'],
+            'tambak udang' => ['Tambak Udang', 'Shrimp Pond'],
+            'internet of things' => ['Internet of Things', 'Internet of Things'],
+            'metode prototyping' => ['Metode Prototyping', 'Prototyping Method'],
+            'akurasi sensor' => ['Akurasi Sensor', 'Sensor Accuracy'],
             'klasifikasi multikelas' => ['Klasifikasi Multikelas', 'Multiclass Classification'],
             'analisis sentimen' => ['Analisis Sentimen', 'Sentiment Analysis'],
             'komentar tiktok' => ['Komentar TikTok', 'TikTok Comments'],
@@ -9845,7 +10037,7 @@ ATURAN REVISI (SANGAT KETAT):
         $coverSection = $phpWord->addSection($baseSectionStyle);
         $coverSection->addText($jenisDokumen, $bold14, $center);
         $coverSection->addTextBreak(1);
-        $coverSection->addText(strtoupper($cleanJudulMaster), $bold14, $center);
+        $coverSection->addText(self::formatAcademicUppercaseTitle($cleanJudulMaster), $bold14, $center);
         $coverSection->addTextBreak(1);
         $subCoverText = $isProposal
             ? "Diajukan untuk Memenuhi Persyaratan Seminar Proposal Skripsi pada Program Studi " . $prodiSentence
@@ -9911,7 +10103,7 @@ ATURAN REVISI (SANGAT KETAT):
 
         // --- LEMBAR PERSETUJUAN (PROPOSAL) / PENGESAHAN (SKRIPSI) ---
         $section->addTitle($isProposal ? "LEMBAR PERSETUJUAN PROPOSAL" : "LEMBAR PENGESAHAN", 1);
-        $section->addText(strtoupper($project->judul), $bold12, $center);
+        $section->addText(self::formatAcademicUppercaseTitle((string) $project->judul), $bold12, $center);
         $section->addTextBreak(1);
         $section->addText("Disusun Oleh: " . strtoupper($nama) . ($npm ? " (NIM: " . $npm . ")" : ""), ['size' => 11], $center);
         $section->addTextBreak(1);
@@ -10002,7 +10194,7 @@ ATURAN REVISI (SANGAT KETAT):
             $section->addPageBreak();
             // --- ABSTRAK (BAHASA INDONESIA — STANDAR 1 SPASI) ---
             $section->addTitle("ABSTRAK", 1);
-            $section->addText(strtoupper($cleanJudulDoc), $bold12, $center);
+            $section->addText(self::formatAcademicUppercaseTitle($cleanJudulDoc), $bold12, $center);
             $section->addText("Oleh: " . $nama . ($npm ? " (NIM: " . $npm . ")" : ""), ['size' => 11], $center);
             $section->addText("Program Studi " . $prodiSentence . ($kampusSentence ? ", " . $kampusSentence : ""), ['size' => 10.5, 'color' => '333333'], $center);
             $section->addTextBreak(1);
@@ -10016,7 +10208,7 @@ ATURAN REVISI (SANGAT KETAT):
             $section->addPageBreak();
             // --- ABSTRACT (ENGLISH — STANDAR 1 SPASI ITALIC & TERJEMAHAN JUDUL/PRODI/KEYWORDS INGGRIS) ---
             $section->addTitle("ABSTRACT", 1);
-            $section->addText(strtoupper($enJudulDoc), ['bold' => true, 'italic' => true, 'size' => 12], $center);
+            $section->addText(self::formatAcademicUppercaseTitle($enJudulDoc), ['bold' => true, 'italic' => true, 'size' => 12], $center);
             $section->addText("By: " . $nama . ($npm ? " (Student ID: " . $npm . ")" : ""), ['italic' => true, 'size' => 11], $center);
             $section->addText("Department of " . $enProdiDoc . ($kampusSentence ? ", " . $kampusSentence : ""), ['italic' => true, 'size' => 10.5, 'color' => '333333'], $center);
             $section->addTextBreak(1);
@@ -10754,7 +10946,7 @@ ATURAN REVISI (SANGAT KETAT):
         $html .= "<div class='cover'>
             <div style='text-align:center;'>
                 <div style='font-size:14pt; font-weight:bold; letter-spacing:1px; line-height:1.2; text-transform:uppercase;'>{$jenisDokumen}</div>
-                <div style='font-size:13pt; font-weight:bold; margin-top:16pt; margin-bottom:12pt; line-height:1.35; text-transform:uppercase; max-width:440pt; margin-left:auto; margin-right:auto;'>" . e($cleanJudulFrontPdf) . "</div>
+                <div style='font-size:13pt; font-weight:bold; margin-top:16pt; margin-bottom:12pt; line-height:1.35; max-width:440pt; margin-left:auto; margin-right:auto;'>" . e(self::formatAcademicUppercaseTitle($cleanJudulFrontPdf)) . "</div>
                 <div style='font-size:11pt; line-height:1.35; max-width:420pt; margin:0 auto;'>{$subCoverPdf}</div>
             </div>
 
@@ -10789,7 +10981,7 @@ ATURAN REVISI (SANGAT KETAT):
         $nipPdfKaprodi = 'NIP/NIDN. ' . e($expCfgPdf['nip_kaprodi']);
         $html .= "<div class='page-break' style='text-align:center;'>
             <h2>{$pengesahanTitle}</h2>
-            <div style='font-size:12pt; margin:16pt 0 10pt; font-weight:bold; line-height:1.35; text-transform:uppercase;'>" . e($project->judul) . "</div>
+            <div style='font-size:12pt; margin:16pt 0 10pt; font-weight:bold; line-height:1.35;'>" . e(self::formatAcademicUppercaseTitle((string) $project->judul)) . "</div>
             <div style='margin-bottom:16pt; font-size:11pt;'>Disusun Oleh: <u>" . strtoupper(e($nama)) . "</u>" . ($npm ? " (NIM: " . e($npm) . ")" : "") . "</div>
             <p style='text-indent:1.27cm; line-height:1.5; font-size:11.5pt;'>{$pengesahanPara}</p>
             <div style='margin-top:28pt; width:100%;'>
@@ -10854,7 +11046,7 @@ ATURAN REVISI (SANGAT KETAT):
             $html .= "<div class='page-break'>
                 <h2>ABSTRAK</h2>
                 <div style='text-align:center;'>
-                    <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25; text-transform:uppercase;'>" . e($cleanJudulPdf) . "</div>
+                    <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25;'>" . e(self::formatAcademicUppercaseTitle($cleanJudulPdf)) . "</div>
                     <div style='font-size:10.5pt; margin-top:4pt;'>Oleh: " . e($nama) . ($npm ? " (NIM: " . e($npm) . ")" : "") . "</div>
                     <div style='font-size:10pt; color:#333; margin-bottom:14pt;'>Program Studi " . e($prodiSentencePdf) . ($kampusSentencePdf ? ", " . e($kampusSentencePdf) : "") . "</div>
                 </div>
@@ -10868,7 +11060,7 @@ ATURAN REVISI (SANGAT KETAT):
             $html .= "<div class='page-break'>
                 <h2>ABSTRACT</h2>
                 <div style='text-align:center; font-style:italic;'>
-                    <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25; text-transform:uppercase;'>" . e($enJudulPdf) . "</div>
+                    <div style='font-size:11.5pt; font-weight:bold; margin-top:6pt; line-height:1.25;'>" . e(self::formatAcademicUppercaseTitle($enJudulPdf)) . "</div>
                     <div style='font-size:10.5pt; margin-top:4pt;'>By: " . e($nama) . ($npm ? " (Student ID: " . e($npm) . ")" : "") . "</div>
                     <div style='font-size:10pt; color:#333; margin-bottom:14pt;'>Department of " . e($enProdiPdf) . ($kampusSentencePdf ? ", " . e($kampusSentencePdf) : "") . "</div>
                 </div>

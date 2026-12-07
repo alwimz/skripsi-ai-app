@@ -4143,7 +4143,7 @@
                 return 'decision';
             }
             if (!/penyusunan\s+laporan|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i.test(lower)
-                && /\b(input|output|masukan|keluaran|unggah\s+data|tampilkan\s+hasil|menampilkan\s+hasil|visualisasi\s+hasil|hasil\s+klasifikasi\s+pada|dataset|akuisisi\s+data)\b/i.test(lower)) {
+                && /\b(input|output|masukan|keluaran|unggah\s+data|pembacaan\s+(?:data|sensor|nilai|suhu)|penyajian\s+(?:data|informasi|hasil)|tampilkan\s+(?:hasil|data)|menampilkan\s+(?:hasil|data|notifikasi|peringatan|informasi)|visualisasi\s+hasil|hasil\s+klasifikasi\s+pada|dataset|akuisisi\s+data)\b/i.test(lower)) {
                 return 'io';
             }
             if (/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|perancangan\s+sistem|tokeniz|stemming/i.test(lower)) {
@@ -4489,6 +4489,34 @@
                 }
                 nodes.push(cn);
             }
+
+            const cleanedFlowJs = [];
+            for (let i = 0; i < nodes.length; i++) {
+                let cur = nodes[i];
+                const prev = cleanedFlowJs.length ? cleanedFlowJs[cleanedFlowJs.length - 1] : '';
+                const prevIsDec = prev.includes('?');
+                if (/^(?:tidak|no)\s*[:\-]\s*/i.test(cur) && (prevIsDec || (i >= 2 && nodes[i - 2].includes('?')))) {
+                    continue;
+                }
+                if (prevIsDec
+                    && !/abnormal|tidak\s+valid|gagal|error|melebihi|di\s+luar\s+rentang/i.test(prev)
+                    && /^(?:penandaan\s+data\s+tidak\s+valid|data\s+tidak\s+valid|ulangi\s+pembacaan|pengulangan\s+pembacaan|kembali\s+ke\s+(?:input|pembacaan))/i.test(cur)
+                ) {
+                    continue;
+                }
+                if (prevIsDec && /^(?:ya|yes)\s*[:\-]\s*(.+)$/i.test(cur)) {
+                    cur = cur.replace(/^(?:ya|yes)\s*[:\-]\s*/i, '').trim();
+                }
+                const isNextEnd = (i + 1 < nodes.length) && /^(?:selesai|end|finish)$/i.test(nodes[i + 1]);
+                if (isNextEnd
+                    && /^(?:pengguna|pembudidaya|user)\s+(?:memantau|melihat|menerima\s+informasi)\b/i.test(cur)
+                    && /\b(?:penyajian\s+data|antarmuka|output|menampilkan|visualisasi)\b/i.test(prev)
+                ) {
+                    continue;
+                }
+                cleanedFlowJs.push(cur);
+            }
+            nodes = cleanedFlowJs;
 
             const hasExplicitTerminator = nodes.length >= 2 && (/^(mulai|start)$/i.test(nodes[0].trim()) || /^(selesai|finish|end)$/i.test(nodes[nodes.length - 1].trim()));
             const isExplicitFlowchartCaption = /\b[34]\.\d+\b|flowchart|diagram\s+alur|bagan\s+alur|prosedur/i.test(captionHtml || '');
@@ -5480,7 +5508,7 @@
                                 break;
                             }
                         }
-                        const isNegativeAblation = (s) => /\b(tanpa\s+|turun\s+menjadi|penurunan\s+sebesar|lebih\s+rendah|dapat\s+menyesatkan|mengabaikan\s+kelas|sebaliknya|namun\s+perlu\s+dicatat|perbedaan\s+kecil\s+tersebut)\b/i.test(s);
+                        const isNegativeAblation = (s) => /\b(tanpa\s+|turun\s+menjadi|penurunan\s+sebesar|lebih\s+rendah|dapat\s+menyesatkan|mengabaikan\s+kelas|sebaliknya|namun\s+perlu\s+dicatat|perbedaan\s+kecil\s+tersebut|dihitung\s+dengan\s+rumus|menggunakan\s+rumus|dirumuskan\s+sebagai|adalah\s+skor\s+jawaban\s+responden)\b|=\s*\(\(R1/i.test(s);
                         const b4Sents = b4Txt.replace(/([.!?])\s+(?=[A-ZÀ-Ÿ])/g, '$1\n').split(/\n+/).map(s => s.replace(/\s+/g, ' ').trim());
                         let bestFind = b4Sents.find(s => s.length >= 35 && s.length <= 290 && !s.startsWith('|') && !isNegativeAblation(s) && /(?:akurasi\s+keseluruhan\s+sebesar|mencapai\s+akurasi|koefisien\s+determinasi|R-?[Ss]quare|R²|tingkat\s+keberhasilan\s+fungsional|skor\s+(?:SUS|System\s+Usability)|ketuntasan\s+klasikal.*siklus\s+II|nilai\s+p(?:-value)?\s*[<≤=]|berpengaruh\s+(?:positif\s+dan\s+)?signifikan|terdapat\s+hubungan\s+yang\s+signifikan)/i.test(s) && /(?:\d+[,\.]\d+|\d+\s*(?:%|persen))/i.test(s));
                         if (!bestFind) {

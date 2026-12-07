@@ -603,5 +603,54 @@ class AuditUpgradesTest extends TestCase
         $this->assertStringContainsString('AI Universitas', $wordXml);
         $this->assertStringNotContainsString('Ai Universitas', $wordXml);
         $this->assertStringContainsString('involving 3,000 comments', $wordXml);
+
+        // 11. Verifikasi audit IoT Tambak Rumput Laut (Standar Dosen Pembimbing):
+        //     - Judul kapital menjaga notasi ilmiah "pH" (bukan "PH")
+        //     - Terjemahan judul Inggris & Keywords multi-kata bebas bahasa gado-gado ("Seaweed Pond Water Quality", "Temperature, pH, and Salinity Sensors")
+        //     - ABSTRAK mengabaikan kalimat definisi rumus SUS = ((R1 - 1)... dan memilih temuan empiris nyata
+        //     - DAFTAR TABEL mengabaikan kalimat paragraf "Tabel 4.3 menyajikan..." dan menangkap caption asli di bawahnya
+        //     - Flowchart Gambar 3.1 menghapus kotak kontradiktif "Penandaan Data Tidak Valid" pada jalur "Ya" & memakai jajar genjang pada Pembacaan Sensor / Penyajian Data
+        $iotTitle = 'Pengembangan Sistem Monitoring Kualitas Air Tambak Rumput Laut Berbasis Internet of Things dengan Metode Prototyping dan Evaluasi Akurasi Sensor Suhu, pH, serta Salinitas';
+        $this->assertStringContainsString('pH', GeneratorController::formatAcademicUppercaseTitle($iotTitle));
+        $this->assertStringNotContainsString(' PH,', GeneratorController::formatAcademicUppercaseTitle($iotTitle));
+
+        $enIot = GeneratorController::translateAcademicIndonesianToEnglish($iotTitle);
+        $this->assertStringContainsString('Seaweed Pond Water Quality', $enIot);
+        $this->assertStringContainsString('Temperature, pH, and Salinity Sensors', $enIot);
+        $this->assertStringNotContainsString('Tambak', $enIot);
+        $this->assertStringNotContainsString('Salinitas', $enIot);
+
+        $iotBab3 = "3.1 Tahapan Metode Pengembangan Sistem\n\nGambar 3.1 Flowchart Alur Kerja Sistem\n```\n[Mulai]\n↓\n[Inisialisasi Sensor DS18B20, pH Elektroda, dan Konduktivitas]\n↓\n[Pembacaan Data Suhu, pH, dan Salinitas dari Sensor]\n↓\n[Konversi Sinyal Analog ke Digital (ADC) oleh Mikrokontroler]\n↓\n[Validasi Rentang Nilai Pembacaan Sensor Sesuai Spesifikasi?]\n↓\n[Penandaan Data Tidak Valid dan Pengulangan Pembacaan]\n↓\n[Pemformatan Data dalam Struktur JSON]\n↓\n[Penyajian Data Real-Time pada Antarmuka Web]\n↓\n[Pengguna Memantau Nilai Suhu, pH, dan Salinitas]\n↓\n[Selesai]\n```";
+        $iotBab4 = "4.3 Hasil Pengujian Sistem\n\nSkor SUS dihitung dengan rumus SUS = ((R1 - 1) + (5 - R2)) × 2,5, dengan R1 hingga R10 adalah skor jawaban responden untuk setiap pernyataan.\n\nTabel 4.3 menyajikan hasil pengujian black-box testing pada seluruh modul sistem monitoring kualitas air tambak rumput laut.\n\nTabel 4.3 Hasil Pengujian Black-Box Testing Sistem Monitoring Kualitas Air Tambak\n| No | Modul/Skenario Uji | Status |\n|---|---|---|\n| 1 | Pembacaan sensor suhu | Valid |\n\nRata-rata skor SUS yang diperoleh dari sepuluh responden mencapai skor SUS sebesar 77,7 yang termasuk dalam kategori baik.";
+
+        $iotProj = Project::create([
+            'user_id' => $user->id,
+            'judul' => $iotTitle,
+            'prodi' => 'informatika',
+            'metode_penelitian' => 'R&D / Pengembangan Sistem',
+            'bab3_content' => $iotBab3,
+            'bab4_content' => $iotBab4,
+            'is_full_unlocked' => true,
+        ]);
+
+        $iotAbs = $refAbs->invoke($ctrl, $iotProj);
+        $this->assertStringNotContainsString('((R1 - 1)', $iotAbs['id_body']);
+        $this->assertStringContainsString('77,7', $iotAbs['id_body']);
+        $this->assertStringContainsString('Program Studi Informatika', $iotAbs['id_body']);
+        $this->assertStringContainsString('Tambak Rumput Laut', $iotAbs['id_keywords']);
+        $this->assertStringContainsString('Seaweed Pond', $iotAbs['en_keywords']);
+
+        $iotTables = $refExtractTbls->invoke($ctrl, $iotProj, false);
+        $iotTableLabels = array_column($iotTables, 'label');
+        $this->assertContains('Tabel 4.3 Hasil Pengujian Black-Box Testing Sistem Monitoring Kualitas Air Tambak', $iotTableLabels);
+        foreach ($iotTableLabels as $lbl) {
+            $this->assertStringNotContainsString('menyajikan hasil', $lbl);
+        }
+
+        $refCleanNodes = new \ReflectionMethod($ctrl, 'extractCleanFlowchartNodes');
+        $refCleanNodes->setAccessible(true);
+        $iotNodes = $refCleanNodes->invoke($ctrl, $iotBab3);
+        $this->assertNotContains('Penandaan Data Tidak Valid dan Pengulangan Pembacaan', $iotNodes);
+        $this->assertNotContains('Pengguna Memantau Nilai Suhu, pH, dan Salinitas', $iotNodes);
     }
 }
