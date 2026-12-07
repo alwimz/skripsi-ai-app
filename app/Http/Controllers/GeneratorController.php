@@ -5451,15 +5451,16 @@ class GeneratorController extends Controller
         $metode = $request->input('metode') ?: 'Kuantitatif / Kualitatif / R&D';
         $model = $request->input('model', 'auto');
 
-        $prompt = "Sebagai Dosen Pembimbing Skripsi Senior Perguruan Tinggi Indonesia (2025–2026), berikan tepat 12 rekomendasi judul skripsi S1 terbaik untuk:
+        $prompt = "Sebagai Dosen Pembimbing Skripsi Senior Perguruan Tinggi Indonesia (2025–2026), berikan tepat 12 rekomendasi judul skripsi S1 terbaik dan siap ACC Kaprodi untuk:
 - Topik / Bidang Penelitian: {$request->topik}
 - Metodologi: {$metode}
 - Program Studi: {$prodi}
 
 Syarat WAJIB:
-1. Spesifik, orisinal, relevan dengan tren riset 2025–2026, serta secara eksplisit mencerminkan metodologi \"{$metode}\" (jika Kuantitatif cantumkan variabel bebas & terikat yang terukur; jika Kualitatif fokus pada analisis/strategi/fenomena & lokus nyata; jika R&D/IT cantumkan sistem/algoritma & metrik evaluasi; jika Hukum cantumkan analisis yuridis/regulasi/studi kasus).
-2. Gunakan Bahasa Indonesia akademik baku sesuai EYD V, pola kalimat bervariasi (tidak monoton mengulang awalan yang sama), dan hindari istilah klise.
-3. Output WAJIB HANYA daftar judul (1 baris 1 judul), tepat 12 baris, tanpa kata pengantar, tanpa keterangan tambahan, tanpa tanda petik, dan tanpa nomor urut.";
+1. Spesifik, orisinal, relevan dengan tren riset 2025–2026, serta secara eksplisit mencerminkan metodologi \"{$metode}\" (jika Kuantitatif cantumkan variabel bebas & terikat yang terukur; jika Kualitatif fokus pada analisis/strategi/fenomena & lokus konkret; jika R&D/IT cantumkan arsitektur sistem/algoritma & metrik evaluasi; jika Kesehatan/ MIPA cantumkan desain uji & parameter klinis/laboratorium; jika Hukum cantumkan pisau analisis yuridis & regulasi spesifik).
+2. DILARANG KERAS menulis placeholder palsu seperti 'PT XYZ', 'CV ABC', 'Kabupaten X', 'Sekolah Y', atau '[Nama Instansi]' — langsung gunakan objek/sektor/konteks nyata yang siap diajukan!
+3. Gunakan Bahasa Indonesia akademik baku sesuai EYD V (jaga penulisan simbol ilmiah seperti pH, IoT, UMKM, AI tetap akurat), pola kalimat bervariasi (tidak monoton mengulang awalan yang sama), panjang ideal 12–20 kata per judul.
+4. Output WAJIB HANYA daftar judul (1 baris 1 judul), tepat 12 baris, tanpa kata pengantar, tanpa keterangan tambahan, tanpa tanda petik, dan tanpa nomor urut.";
 
         try {
             $content = $this->ai->generateText($prompt, $model);
@@ -5608,22 +5609,40 @@ Syarat WAJIB:
         $keyword = trim($request->keyword);
         $scope = $request->input('scope', 'all'); // all | id | int
         $model = $request->input('model', 'auto');
+        $tahunMin = max(2018, min(2026, (int) $request->input('tahun_min', 2022)));
 
         $journalsId = [];
         $journalsInt = [];
+        $seenJournalKeys = [];
 
-        $mapOpenAlexWork = function ($work, string $scopeLabel) {
-            $title = trim($work['title'] ?? '');
-            if (empty($title))
+        $normalizeAuthorName = static function (string $name): string {
+            $n = trim($name);
+            if ($n !== '' && mb_strlen($n, 'UTF-8') > 2 && mb_strtoupper($n, 'UTF-8') === $n) {
+                return mb_convert_case(mb_strtolower($n, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+            }
+            return $n;
+        };
+
+        $mapOpenAlexWork = function ($work, string $scopeLabel) use (&$seenJournalKeys, $normalizeAuthorName) {
+            $title = trim(strip_tags((string) ($work['title'] ?? '')));
+            if ($title === '' || mb_strlen($title, 'UTF-8') < 10) {
                 return null;
+            }
+            $dedupKey = mb_strtolower((string) preg_replace('/[^a-zA-Z0-9]+/u', '', $title));
+            if ($dedupKey === '' || isset($seenJournalKeys[$dedupKey])) {
+                return null;
+            }
 
             $authors = [];
             foreach (array_slice($work['authorships'] ?? [], 0, 3) as $auth) {
                 if (!empty($auth['author']['display_name'])) {
-                    $authors[] = $auth['author']['display_name'];
+                    $authors[] = $normalizeAuthorName((string) $auth['author']['display_name']);
                 }
             }
-            $authorStr = !empty($authors) ? implode(', ', $authors) : 'Tim Peneliti';
+            if (empty($authors)) {
+                return null;
+            }
+            $authorStr = implode(', ', $authors);
             if (count($work['authorships'] ?? []) > 3) {
                 $authorStr .= ', et al.';
             }
@@ -5631,7 +5650,7 @@ Syarat WAJIB:
             $year = $work['publication_year'] ?? date('Y');
             $venue = $work['primary_location']['source']['display_name']
                 ?? $work['host_venue']['display_name']
-                ?? ($scopeLabel === 'Indonesia' ? 'Jurnal Ilmiah Nasional (Sinta)' : 'International Open-Access Journal');
+                ?? ($scopeLabel === 'Indonesia' ? 'Jurnal Ilmiah Nasional (SINTA)' : 'International Peer-Reviewed Journal');
 
             $bib = $work['biblio'] ?? [];
             $vol = trim((string) ($bib['volume'] ?? ''));
@@ -5641,13 +5660,17 @@ Syarat WAJIB:
             $bibPart = ($vol !== '' ? ", {$vol}" . ($iss !== '' ? "({$iss})" : '') : '')
                 . ($fp !== '' ? ", {$fp}" . ($lp !== '' && $lp !== $fp ? "-{$lp}" : '') : '');
 
+            $rawDoi = trim((string) ($work['doi'] ?? ''));
+            if ($rawDoi !== '' && !str_starts_with($rawDoi, 'http')) {
+                $rawDoi = 'https://doi.org/' . ltrim($rawDoi, '/');
+            }
+            $doiUrl = $rawDoi !== '' ? $rawDoi : ('https://scholar.google.com/scholar?q=' . urlencode($title));
             $pdfUrl = $work['open_access']['oa_url']
                 ?? $work['primary_location']['pdf_url']
                 ?? $work['primary_location']['landing_page_url']
-                ?? $work['doi']
-                ?? ('https://scholar.google.com/scholar?q=' . urlencode($title . ' filetype:pdf'));
+                ?? ($rawDoi !== '' ? $rawDoi : ('https://scholar.google.com/scholar?q=' . urlencode($title . ' filetype:pdf')));
 
-            $doiUrl = $work['doi'] ?? ('https://scholar.google.com/scholar?q=' . urlencode($title));
+            $seenJournalKeys[$dedupKey] = true;
 
             return [
                 'title' => $title,
@@ -5656,98 +5679,135 @@ Syarat WAJIB:
                 'year' => (string) $year,
                 'pdf_url' => $pdfUrl,
                 'doi_url' => $doiUrl,
-                'citation' => "{$authorStr} ({$year}). {$title}. {$venue}{$bibPart}. " . ($work['doi'] ?? ''),
+                'citation' => "{$authorStr} ({$year}). {$title}. {$venue}{$bibPart}." . ($rawDoi !== '' ? " {$rawDoi}" : ''),
                 'scope' => $scopeLabel,
                 'is_real_oa' => true,
             ];
         };
 
+        $strictIdQuery = $this->buildJournalSearchQuery($keyword, 5) ?: $keyword;
+        $broadIdQuery = $this->buildJournalSearchQuery($keyword, 3) ?: $strictIdQuery;
+        $enTranslated = self::translateAcademicIndonesianToEnglish($keyword);
+        $strictEnQuery = $this->buildJournalSearchQuery($enTranslated, 5) ?: $enTranslated;
+        $broadEnQuery = $this->buildJournalSearchQuery($enTranslated, 3) ?: $strictEnQuery;
+
         try {
-            $headers = ['User-Agent' => 'SkripsiAI-Academic/2.1 (mailto:support@skripsi-ai.app)'];
+            $headers = ['User-Agent' => 'SkripsiLab-Academic/2.5 (mailto:support@skripsilabai.com)'];
 
             if ($scope === 'all' || $scope === 'id') {
-                $oaId = Http::timeout(10)->withHeaders($headers)->get('https://api.openalex.org/works', [
-                    'search' => $keyword,
-                    'filter' => 'from_publication_date:2021-01-01,to_publication_date:2026-12-31,language:id',
-                    'per-page' => $scope === 'id' ? 10 : 5,
-                ]);
-                if ($oaId->successful()) {
-                    foreach ($oaId->json()['results'] ?? [] as $w) {
-                        $item = $mapOpenAlexWork($w, 'Indonesia');
-                        if ($item)
-                            $journalsId[] = $item;
+                $idQueries = array_values(array_unique(array_filter([$strictIdQuery, $broadIdQuery])));
+                foreach ($idQueries as $idQ) {
+                    if (count($journalsId) >= ($scope === 'id' ? 10 : 6)) {
+                        break;
+                    }
+                    $oaId = Http::timeout(9)->withHeaders($headers)->get('https://api.openalex.org/works', [
+                        'search' => $idQ,
+                        'filter' => "from_publication_date:{$tahunMin}-01-01,to_publication_date:2026-12-31,language:id,has_doi:true",
+                        'per-page' => 10,
+                    ]);
+                    if ($oaId->successful()) {
+                        foreach ($oaId->json()['results'] ?? [] as $w) {
+                            $item = $mapOpenAlexWork($w, 'Indonesia');
+                            if ($item) {
+                                $journalsId[] = $item;
+                            }
+                        }
                     }
                 }
-                if (count($journalsId) < 3) {
-                    $oaIdFallback = Http::timeout(10)->withHeaders($headers)->get('https://api.openalex.org/works', [
-                        'search' => $keyword . ' Indonesia',
-                        'filter' => 'from_publication_date:2021-01-01,to_publication_date:2026-12-31',
-                        'per-page' => 5,
+                if (count($journalsId) < 4) {
+                    $oaIdCountry = Http::timeout(9)->withHeaders($headers)->get('https://api.openalex.org/works', [
+                        'search' => $broadIdQuery,
+                        'filter' => "from_publication_date:{$tahunMin}-01-01,to_publication_date:2026-12-31,authorships.institutions.country_code:ID,has_doi:true",
+                        'per-page' => 8,
                     ]);
-                    if ($oaIdFallback->successful()) {
-                        foreach ($oaIdFallback->json()['results'] ?? [] as $w) {
+                    if ($oaIdCountry->successful()) {
+                        foreach ($oaIdCountry->json()['results'] ?? [] as $w) {
                             $item = $mapOpenAlexWork($w, 'Indonesia');
-                            if ($item)
+                            if ($item) {
                                 $journalsId[] = $item;
+                            }
                         }
                     }
                 }
             }
 
             if ($scope === 'all' || $scope === 'int') {
-                $enKeyword = self::translateAcademicIndonesianToEnglish($keyword);
-                $intQuery = $this->buildJournalSearchQuery($enKeyword, 5) ?: $enKeyword;
-                $oaInt = Http::timeout(10)->withHeaders($headers)->get('https://api.openalex.org/works', [
-                    'search' => $intQuery,
-                    'filter' => 'from_publication_date:2021-01-01,to_publication_date:2026-12-31,language:en',
-                    'per-page' => $scope === 'int' ? 10 : 5,
-                ]);
-                if ($oaInt->successful()) {
-                    foreach ($oaInt->json()['results'] ?? [] as $w) {
-                        $item = $mapOpenAlexWork($w, 'Internasional');
-                        if ($item)
-                            $journalsInt[] = $item;
+                $enQueries = array_values(array_unique(array_filter([$strictEnQuery, $broadEnQuery])));
+                foreach ($enQueries as $enQ) {
+                    if (count($journalsInt) >= ($scope === 'int' ? 10 : 6)) {
+                        break;
+                    }
+                    $oaInt = Http::timeout(9)->withHeaders($headers)->get('https://api.openalex.org/works', [
+                        'search' => $enQ,
+                        'filter' => "from_publication_date:{$tahunMin}-01-01,to_publication_date:2026-12-31,language:en,has_doi:true",
+                        'per-page' => 10,
+                    ]);
+                    if ($oaInt->successful()) {
+                        foreach ($oaInt->json()['results'] ?? [] as $w) {
+                            $item = $mapOpenAlexWork($w, 'Internasional');
+                            if ($item) {
+                                $journalsInt[] = $item;
+                            }
+                        }
                     }
                 }
             }
 
-            // CrossRef query jika hasil masih sedikit (database DOI publikasi nyata dunia 2021-2026)
-            if (count($journalsId) + count($journalsInt) < 4) {
-                $crKeyword = $scope === 'int'
-                    ? (self::translateAcademicIndonesianToEnglish($keyword) ?: $keyword)
-                    : $keyword;
-                $crRes = Http::timeout(10)->withHeaders($headers)->get('https://api.crossref.org/works', [
-                    'query' => $crKeyword,
-                    'filter' => 'from-pub-date:2021-01-01,until-pub-date:2026-12-31',
-                    'rows' => 10,
-                    'select' => 'title,author,container-title,published,volume,issue,page,DOI,URL'
+            // Crossref DOI fallback jika salah satu kategori masih butuh tambahan artikel nyata ber-DOI
+            if (
+                ($scope === 'id' && count($journalsId) < 5)
+                || ($scope === 'int' && count($journalsInt) < 5)
+                || ($scope === 'all' && (count($journalsId) < 3 || count($journalsInt) < 3))
+            ) {
+                $crKeyword = $scope === 'int' ? $broadEnQuery : $broadIdQuery;
+                $crRes = Http::timeout(9)->withHeaders($headers)->get('https://api.crossref.org/works', [
+                    'query.bibliographic' => $crKeyword,
+                    'filter' => "from-pub-date:{$tahunMin}-01-01,until-pub-date:2026-12-31,type:journal-article",
+                    'rows' => 12,
+                    'select' => 'title,author,container-title,published,volume,issue,page,DOI,URL',
                 ]);
                 if ($crRes->successful()) {
                     foreach ($crRes->json()['message']['items'] ?? [] as $crItem) {
-                        $cTitle = !empty($crItem['title'][0]) ? trim($crItem['title'][0]) : '';
-                        if (empty($cTitle))
+                        $cTitle = !empty($crItem['title'][0]) ? trim(strip_tags((string) $crItem['title'][0])) : '';
+                        if ($cTitle === '' || empty($crItem['DOI'])) {
                             continue;
+                        }
+                        $dedupCr = mb_strtolower((string) preg_replace('/[^a-zA-Z0-9]+/u', '', $cTitle));
+                        if ($dedupCr === '' || isset($seenJournalKeys[$dedupCr])) {
+                            continue;
+                        }
                         $cAuthors = [];
                         foreach (array_slice($crItem['author'] ?? [], 0, 3) as $a) {
-                            $cAuthors[] = trim(($a['given'] ?? '') . ' ' . ($a['family'] ?? ''));
+                            $fullA = $normalizeAuthorName(trim(($a['given'] ?? '') . ' ' . ($a['family'] ?? '')));
+                            if ($fullA !== '') {
+                                $cAuthors[] = $fullA;
+                            }
                         }
-                        $cAuthStr = !empty($cAuthors) ? implode(', ', array_filter($cAuthors)) : 'Peneliti';
-                        $cVenue = !empty($crItem['container-title'][0]) ? $crItem['container-title'][0] : 'Jurnal Ilmiah Bereputasi';
+                        if (empty($cAuthors)) {
+                            continue;
+                        }
+                        $cAuthStr = implode(', ', $cAuthors);
+                        if (count($crItem['author'] ?? []) > 3) {
+                            $cAuthStr .= ', et al.';
+                        }
+                        $cVenue = !empty($crItem['container-title'][0]) ? trim((string) $crItem['container-title'][0]) : 'Jurnal Ilmiah Terindeks';
                         $cYear = $crItem['published']['date-parts'][0][0] ?? '2024';
                         $cVol = trim((string) ($crItem['volume'] ?? ''));
                         $cIss = trim((string) ($crItem['issue'] ?? ''));
                         $cPage = trim((string) ($crItem['page'] ?? ''));
                         $cBib = ($cVol !== '' ? ", {$cVol}" . ($cIss !== '' ? "({$cIss})" : '') : '') . ($cPage !== '' ? ", {$cPage}" : '');
-                        $cUrl = !empty($crItem['DOI']) ? ('https://doi.org/' . $crItem['DOI']) : ($crItem['URL'] ?? ('https://scholar.google.com/scholar?q=' . urlencode($cTitle)));
-                        $cPdfUrl = 'https://scholar.google.com/scholar?q=' . urlencode($cTitle . ' filetype:pdf');
-                        $cScope = (str_contains(strtolower($cTitle), 'indonesia') || str_contains(strtolower($cVenue), 'jurnal') || preg_match('/\b(pengaruh|analisis|implementasi|penerapan|pengembangan|studi)\b/i', $cTitle)) ? 'Indonesia' : 'Internasional';
+                        $cUrl = 'https://doi.org/' . $crItem['DOI'];
+                        $cScope = (preg_match('#^10\.(?:2\d{4}|3\d{4}|47\d{3}|5\d{4})/#', (string) $crItem['DOI']) || str_contains(strtolower($cTitle), 'indonesia') || str_contains(strtolower($cVenue), 'jurnal') || preg_match('/\b(pengaruh|analisis|implementasi|penerapan|pengembangan|perancangan|hubungan|efektivitas)\b/i', $cTitle))
+                            ? 'Indonesia'
+                            : 'Internasional';
 
+                        $seenJournalKeys[$dedupCr] = true;
                         $crEntry = [
                             'title' => $cTitle,
                             'author' => $cAuthStr,
                             'journal' => $cVenue,
                             'year' => (string) $cYear,
-                            'pdf_url' => $cPdfUrl,
+                            'pdf_url' => $cUrl,
                             'doi_url' => $cUrl,
                             'citation' => "{$cAuthStr} ({$cYear}). {$cTitle}. {$cVenue}{$cBib}. {$cUrl}",
                             'scope' => $cScope,
@@ -5765,12 +5825,8 @@ Syarat WAJIB:
             Log::warning('Scholar search API notice: ' . $e->getMessage());
         }
 
-        // Lengkapi via AI akademis jika masih kurang dari 4 artikel nyata
-        if (
-            ($scope === 'all' && (count($journalsId) < 3 || count($journalsInt) < 3))
-            || ($scope === 'id' && count($journalsId) < 4)
-            || ($scope === 'int' && count($journalsInt) < 4)
-        ) {
+        // HANYA gunakan fallback AI apabila server eksternal OpenAlex & Crossref benar-benar sedang offline (0 artikel nyata)
+        if (count($journalsId) + count($journalsInt) === 0) {
             try {
                 $prompt = "PERAN: Pustakawan Akademik & Kurator Jurnal Ilmiah SINTA & Scopus.
 TUGAS: Berikan daftar referensi jurnal ilmiah ASLI dan NYATA yang benar-benar pernah terbit (2021-2026) dan terindeks di Google Scholar / SINTA / Scopus / IEEE / ScienceDirect terkait kata kunci: '{$keyword}'.
@@ -5884,17 +5940,20 @@ ATURAN KETAT:
         }
 
         try {
-            $prompt = "PERAN: Anda adalah Dosen Pembimbing Akademik yang cerdas, suportif, dan to the point.
-ATURAN WAJIB MENJAWAB:
-1. JAWAB SECARA RINGKAS, PADAT, DAN LANGSUNG PADA INTI JAWABAN (maksimal 2–3 paragraf pendek atau poin-poin ringkas).
-2. DILARANG KERAS basa-basi bertele-tele, DILARANG ceramah pengantar panjang ('Silakan duduk...', 'Saya senang Anda proaktif...', dll).
-3. Langsung berikan arahan atau solusi konkret terhadap pertanyaan mahasiswa berikut:
+            $projCtxBlock = $this->buildActiveStudentProjectBriefForMentor($request->input('project_id'));
+            $prompt = "PERAN: Anda adalah Dosen Pembimbing Skripsi Senior yang cerdas, suportif, dan to the point.
+{$projCtxBlock}ATURAN WAJIB MENJAWAB:
+1. JAWAB SECARA RINGKAS, PADAT, DAN LANGSUNG PADA INTI SOLUSI AKADEMIK (maksimal 2–3 paragraf pendek atau poin-poin bernomor 1., 2., 3. yang konkret).
+2. Jika pertanyaan mahasiswa berkaitan dengan skripsinya, kaitkan langsung dengan judul, program studi, metode, atau isi bab proyek aktif mahasiswa di atas.
+3. DILARANG menggunakan simbol markdown heading (#, ##, ###), garis ---, maupun spam emoji, serta DILARANG basa-basi pengantar panjang.
 
 Pertanyaan Mahasiswa:
 \"{$rawMsg}\"";
 
             $response = $this->ai->generateText($prompt, $model);
-            $cleanResponse = trim(self::safeStripHtmlTags($response));
+            $cleanResponse = preg_replace('/^#{1,6}\s*(.*)$/m', '$1', (string) $response);
+            $cleanResponse = preg_replace('/\*\*([^*]+)\*\*/', '$1', (string) $cleanResponse);
+            $cleanResponse = trim(self::safeStripHtmlTags((string) $cleanResponse));
 
             return response()->json([
                 'status' => 'success',
@@ -5906,6 +5965,45 @@ Pertanyaan Mahasiswa:
                 'message' => 'Gagal menghubungi asisten AI: ' . $e->getMessage()
             ]);
         }
+    }
+
+    /**
+     * Bangun ringkasan singkat proyek skripsi aktif mahasiswa agar Dosen AI (Tanya Dosen & Chat Workspace)
+     * otomatis memahami judul, prodi, metodologi, dan progres bab yang sedang dikerjakan mahasiswa.
+     */
+    private function buildActiveStudentProjectBriefForMentor(mixed $projectId = null): string
+    {
+        if (!Auth::check()) {
+            return '';
+        }
+        $proj = null;
+        if (!empty($projectId)) {
+            $proj = Project::where('user_id', Auth::id())->find($projectId);
+        }
+        if (!$proj) {
+            $proj = Project::where('user_id', Auth::id())->latest('updated_at')->first();
+        }
+        if (!$proj || trim((string) $proj->judul) === '') {
+            return '';
+        }
+        $doneChaps = [];
+        foreach (['bab1' => 'Bab I', 'bab2' => 'Bab II', 'bab3' => 'Bab III', 'bab4' => 'Bab IV', 'bab5' => 'Bab V'] as $ck => $cl) {
+            if (mb_strlen(trim((string) ($proj->{$ck . '_content'} ?? ''))) > 120) {
+                $doneChaps[] = $cl;
+            }
+        }
+        $rumusanSnippet = '';
+        $b1 = trim(self::safeStripHtmlTags((string) ($proj->bab1_content ?? '')));
+        if ($b1 !== '' && preg_match('/Rumusan\s+Masalah[^\n]*\n([\s\S]{30,650}?)(?=\n\s*(?:1\.[4-9]|[C-G]\.\s+|Tujuan\s+Penelitian)|$)/iu', $b1, $mr)) {
+            $rumusanSnippet = "\n- Cuplikan Rumusan Masalah Aktif: " . Str::limit(trim((string) preg_replace('/\s+/', ' ', $mr[1])), 450);
+        }
+        $progStr = !empty($doneChaps) ? implode(', ', $doneChaps) : 'Tahap Perencanaan Awal';
+
+        return "KONTEKS PROYEK SKRIPSI MAHASISWA SAAT INI (gunakan hanya bila relevan dengan pertanyaan mahasiswa):\n"
+            . "- Judul Skripsi: {$proj->judul}\n"
+            . "- Program Studi: {$proj->prodi}\n"
+            . "- Metode Penelitian: {$proj->metode_penelitian}\n"
+            . "- Bab Tersusun: {$progStr}{$rumusanSnippet}\n\n";
     }
 
     // =========================================================================
@@ -12671,6 +12769,7 @@ ATURAN REVISI (SANGAT KETAT):
                 $historyContext .= "\n";
             }
 
+            $mentorProjBrief = $this->buildActiveStudentProjectBriefForMentor($request->input('project_id'));
             $prompt = "PERAN: Anda adalah Dosen AI (Dosen Pembimbing Skripsi & Proposal Akademik untuk Mahasiswa S1). Anda menguasai seluruh dunia skripsi:
 - Komunikasi dan etika menghadapi dosen pembimbing (cara chat sopan, revisi berulang, dosen slow response/killer).
 - Penentuan fenomena empiris, perumusan masalah, novelitas, dan research gap.
@@ -12679,7 +12778,7 @@ ATURAN REVISI (SANGAT KETAT):
 - Teknik parafrase ilmiah dan tips lolos uji similarity Turnitin di bawah batas kampus.
 - Kesiapan mental dan strategi cerdas menjawab pertanyaan dosen penguji saat seminar proposal maupun sidang skripsi.
 
-{$historyContext}PERTANYAAN / KONSULTASI MAHASISWA:
+{$mentorProjBrief}{$historyContext}PERTANYAAN / KONSULTASI MAHASISWA:
 \"\"\"
 {$question}
 \"\"\"

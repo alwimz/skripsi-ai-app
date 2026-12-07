@@ -652,5 +652,48 @@ class AuditUpgradesTest extends TestCase
         $iotNodes = $refCleanNodes->invoke($ctrl, $iotBab3);
         $this->assertNotContains('Penandaan Data Tidak Valid dan Pengulangan Pembacaan', $iotNodes);
         $this->assertNotContains('Pengguna Memantau Nilai Suhu, pH, dan Salinitas', $iotNodes);
+
+        // 12. Verifikasi Cari Jurnal (findJournals) tetap mengekstrak kata kunci inti & DOI asli ketika diberi judul skripsi panjang 20 kata,
+        //     serta Dosen AI otomatis mengenali konteks proyek aktif mahasiswa!
+        \Illuminate\Support\Facades\Http::fake([
+            'api.openalex.org/*' => \Illuminate\Support\Facades\Http::response([
+                'results' => [
+                    [
+                        'title' => 'Rancang Bangun Sistem Monitoring Suhu dan Salinitas Air pada Lahan Rumput Laut Berbasis IoT',
+                        'publication_year' => 2024,
+                        'doi' => 'https://doi.org/10.31850/jmosfet.v3i1.2158',
+                        'authorships' => [
+                            ['author' => ['display_name' => 'PAWELLOI A. I.']],
+                            ['author' => ['display_name' => 'MUKMIN M.']],
+                        ],
+                        'primary_location' => [
+                            'source' => ['display_name' => 'Jurnal Mosfet'],
+                            'pdf_url' => 'https://doi.org/10.31850/jmosfet.v3i1.2158',
+                        ],
+                        'open_access' => ['oa_url' => 'https://doi.org/10.31850/jmosfet.v3i1.2158'],
+                        'biblio' => ['volume' => '3', 'issue' => '1', 'first_page' => '5', 'last_page' => '9'],
+                    ],
+                ],
+            ], 200),
+            'api.crossref.org/*' => \Illuminate\Support\Facades\Http::response(['message' => ['items' => []]], 200),
+        ]);
+
+        $jResp = $this->actingAs($user)->postJson(route('tools.journals'), [
+            'keyword' => $iotTitle,
+            'scope' => 'id',
+        ]);
+        $jResp->assertOk()->assertJson(['status' => 'success']);
+        $jData = $jResp->json('data');
+        $this->assertNotEmpty($jData);
+        $this->assertSame('https://doi.org/10.31850/jmosfet.v3i1.2158', $jData[0]['doi_url']);
+        $this->assertStringContainsString('Pawelloi', $jData[0]['author']);
+        $this->assertStringNotContainsString('PAWELLOI', $jData[0]['author']);
+        $this->assertTrue($jData[0]['is_real_oa']);
+
+        $refMentorBrief = new \ReflectionMethod($ctrl, 'buildActiveStudentProjectBriefForMentor');
+        $refMentorBrief->setAccessible(true);
+        $brief = (string) $refMentorBrief->invoke($ctrl, $iotProj->id);
+        $this->assertStringContainsString('Tambak Rumput Laut', $brief);
+        $this->assertStringContainsString('R&D / Pengembangan Sistem', $brief);
     }
 }
