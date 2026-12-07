@@ -4133,6 +4133,27 @@
                                     if (!empty($proj->{$b . '_content'}))
                                         $doneCount++;
                                 }
+                                $hasPaidChapters = false;
+                                foreach (['bab2_content', 'bab3_content', 'bab4_content', 'bab5_content'] as $paidCol) {
+                                    if (trim((string) ($proj->{$paidCol} ?? '')) !== '') {
+                                        $hasPaidChapters = true;
+                                        break;
+                                    }
+                                }
+                                $isUnlockedProj = !empty($proj->is_full_unlocked);
+                                $isUnlimitedAcc = !empty($billingSummary['is_unlimited']) || !empty($billingSummary['is_admin']);
+                                $isPlanExpired = !empty($billingSummary['expires_at']) && \Carbon\Carbon::parse($billingSummary['expires_at'])->isPast();
+                                if ($isUnlimitedAcc) {
+                                    $deleteNoticeMode = 'unlimited';
+                                } elseif ($isUnlockedProj && !$hasPaidChapters && !$isPlanExpired) {
+                                    $deleteNoticeMode = 'refund';
+                                } elseif ($isUnlockedProj && $hasPaidChapters) {
+                                    $deleteNoticeMode = 'paid_used';
+                                } elseif ($isUnlockedProj && $isPlanExpired) {
+                                    $deleteNoticeMode = 'expired';
+                                } else {
+                                    $deleteNoticeMode = 'free';
+                                }
                                 $projMeta = is_string($proj->citation_validation) ? json_decode($proj->citation_validation, true) : [];
                                 $projTahap = $projMeta['tahap_pengerjaan'] ?? 'Skripsi Lengkap (Bab I–V)';
                             @endphp
@@ -4162,12 +4183,17 @@
                                         </svg>
                                     </a>
                                     <form action="{{ route('project.delete', ['id' => $proj->id]) }}" method="POST"
-                                        onsubmit="return confirm('Hapus proyek ini?');" style="margin: 0;">
+                                        class="delete-project-form" style="margin: 0;">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="submit" class="btn-outline"
+                                        <button type="button" class="btn-outline"
                                             style="padding: 6px 8px; font-size: 12px; color: #dc2626; border-color: #fecaca;"
-                                            title="Hapus Proyek">
+                                            title="Hapus Proyek"
+                                            aria-label="Hapus proyek {{ $proj->judul }}"
+                                            data-delete-title="{{ $proj->judul }}"
+                                            data-delete-mode="{{ $deleteNoticeMode }}"
+                                            data-delete-chapters="{{ $doneCount }}"
+                                            onclick="openDeleteProjectDialog(this)">
                                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
                                                 stroke="currentColor" stroke-width="2">
                                                 <polyline points="3 6 5 6 21 6" />
@@ -12205,6 +12231,235 @@
                 if (btn) btn.disabled = false;
             }
         }
+    </script>
+    <style>
+        dialog#delete-project-dialog {
+            margin: auto;
+            padding: 0;
+            border: 1px solid #e2e8f0;
+            border-radius: 18px;
+            width: min(460px, calc(100vw - 28px));
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+            overflow: hidden;
+        }
+        dialog#delete-project-dialog::backdrop {
+            background: rgba(15, 23, 42, 0.58);
+            backdrop-filter: blur(4px);
+        }
+        .sl-del-head {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 20px 22px 14px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .sl-del-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: #fef2f2;
+            color: #dc2626;
+            border: 1px solid #fecaca;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .sl-del-body {
+            padding: 16px 22px 18px;
+        }
+        .sl-del-proj-box {
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            font-size: 13px;
+            font-weight: 600;
+            color: #0f172a;
+            line-height: 1.45;
+            margin-bottom: 14px;
+            word-break: break-word;
+        }
+        .sl-del-notice {
+            padding: 12px 14px;
+            border-radius: 12px;
+            font-size: 13px;
+            line-height: 1.55;
+            border: 1px solid #fecaca;
+            background: #fef2f2;
+            color: #991b1b;
+        }
+        .sl-del-notice.is-refund {
+            border-color: #a7f3d0;
+            background: #ecfdf5;
+            color: #065f46;
+        }
+        .sl-del-notice.is-warn {
+            border-color: #fde68a;
+            background: #fffbeb;
+            color: #92400e;
+        }
+        .sl-del-notice.is-info {
+            border-color: #bfdbfe;
+            background: #eff6ff;
+            color: #1e40af;
+        }
+        .sl-del-notice-badge {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 4px;
+        }
+        .sl-del-foot {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            padding: 14px 22px 18px;
+            background: #f8fafc;
+            border-top: 1px solid #f1f5f9;
+        }
+    </style>
+
+    <dialog id="delete-project-dialog" aria-labelledby="delete-project-dialog-title">
+        <div class="sl-del-head">
+            <div class="sl-del-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                    <line x1="10" y1="11" x2="10" y2="17" />
+                    <line x1="14" y1="11" x2="14" y2="17" />
+                </svg>
+            </div>
+            <div style="min-width: 0; flex: 1;">
+                <h3 id="delete-project-dialog-title" style="font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 2px;">
+                    Hapus Proyek Skripsi?
+                </h3>
+                <p style="font-size: 12.5px; color: #64748b; margin: 0;">
+                    Pastikan Anda membaca dampak penghapusan terhadap kuota akun Anda.
+                </p>
+            </div>
+            <button type="button" onclick="closeDeleteProjectDialog()" aria-label="Tutup dialog"
+                style="background: transparent; border: none; color: #94a3b8; font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 4px;">
+                &times;
+            </button>
+        </div>
+        <div class="sl-del-body">
+            <div style="font-size: 11.5px; font-weight: 600; color: #64748b; margin-bottom: 6px;">Proyek yang akan dihapus:</div>
+            <div id="delete-project-dialog-name" class="sl-del-proj-box"></div>
+            <div id="delete-project-dialog-notice" class="sl-del-notice">
+                <div id="delete-project-dialog-badge" class="sl-del-notice-badge"></div>
+                <div id="delete-project-dialog-desc"></div>
+            </div>
+        </div>
+        <div class="sl-del-foot">
+            <button type="button" id="delete-project-cancel-btn" class="btn-outline" onclick="closeDeleteProjectDialog()"
+                style="padding: 8px 16px; font-size: 13px;">
+                Batal
+            </button>
+            <button type="button" id="delete-project-confirm-btn" onclick="confirmDeleteProjectSubmit()"
+                style="padding: 8px 16px; font-size: 13px; font-weight: 600; border-radius: 10px; border: 1px solid #dc2626; background: #dc2626; color: #ffffff; cursor: pointer;">
+                Ya, Hapus Proyek
+            </button>
+        </div>
+    </dialog>
+
+    <script>
+        let pendingDeleteProjectForm = null;
+
+        function openDeleteProjectDialog(btn) {
+            const form = btn ? btn.closest('form') : null;
+            if (!form) return;
+
+            const title = btn.getAttribute('data-delete-title') || 'Proyek ini';
+            const mode = btn.getAttribute('data-delete-mode') || 'free';
+            const dialog = document.getElementById('delete-project-dialog');
+
+            const noticeMap = {
+                refund: {
+                    cls: 'sl-del-notice is-refund',
+                    badge: '1 Kuota Naskah Otomatis Kembali',
+                    desc: 'Karena Bab II–V pada proyek ini belum pernah digenerate, menghapus proyek ini akan otomatis mengembalikan 1 slot kuota naskah ke akun Anda sehingga Anda dapat membuat proyek baru lagi. Isi draf saat ini akan terhapus permanen.'
+                },
+                paid_used: {
+                    cls: 'sl-del-notice',
+                    badge: 'Perhatian: Kuota Tidak Dikembalikan',
+                    desc: 'Proyek ini sudah memiliki isi Bab II–V. Jika dihapus, seluruh naskah akan hilang permanen dan 1 kuota naskah yang sudah terpakai TIDAK akan dikembalikan.'
+                },
+                expired: {
+                    cls: 'sl-del-notice',
+                    badge: 'Perhatian: Kuota Tidak Dikembalikan',
+                    desc: 'Masa aktif paket pada proyek ini sudah berakhir. Jika dihapus, seluruh naskah akan hilang permanen dan kuota tidak akan dikembalikan.'
+                },
+                unlimited: {
+                    cls: 'sl-del-notice is-info',
+                    badge: 'Penghapusan Permanen',
+                    desc: 'Seluruh isi naskah pada proyek ini akan dihapus permanen dan tidak dapat dipulihkan. Akun Unlimited Anda tetap dapat membuat proyek baru kapan saja.'
+                },
+                free: {
+                    cls: 'sl-del-notice is-warn',
+                    badge: 'Perhatian: Jatah Proyek Free Tidak Reset',
+                    desc: 'Akun Free hanya mencakup 1 proyek uji coba. Menghapus proyek ini akan menghilangkan draf secara permanen dan TIDAK mereset jatah proyek Free Anda (untuk membuat proyek baru lagi, diperlukan aktivasi Paket Starter).'
+                }
+            };
+
+            const info = noticeMap[mode] || noticeMap.free;
+
+            if (!dialog || typeof dialog.showModal !== 'function') {
+                if (window.confirm(title + '\n\n' + info.badge + ': ' + info.desc)) {
+                    form.submit();
+                }
+                return;
+            }
+
+            pendingDeleteProjectForm = form;
+            const nameEl = document.getElementById('delete-project-dialog-name');
+            const noticeEl = document.getElementById('delete-project-dialog-notice');
+            const badgeEl = document.getElementById('delete-project-dialog-badge');
+            const descEl = document.getElementById('delete-project-dialog-desc');
+            const confirmBtn = document.getElementById('delete-project-confirm-btn');
+
+            if (nameEl) nameEl.textContent = title;
+            if (noticeEl) noticeEl.className = info.cls;
+            if (badgeEl) badgeEl.textContent = info.badge;
+            if (descEl) descEl.textContent = info.desc;
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = 'Ya, Hapus Proyek';
+            }
+
+            dialog.showModal();
+            document.getElementById('delete-project-cancel-btn')?.focus();
+        }
+
+        function closeDeleteProjectDialog() {
+            const dialog = document.getElementById('delete-project-dialog');
+            pendingDeleteProjectForm = null;
+            if (dialog && dialog.open) {
+                dialog.close();
+            }
+        }
+
+        function confirmDeleteProjectSubmit() {
+            if (!pendingDeleteProjectForm) return;
+            const confirmBtn = document.getElementById('delete-project-confirm-btn');
+            if (confirmBtn) {
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = 'Menghapus...';
+            }
+            const formToSubmit = pendingDeleteProjectForm;
+            pendingDeleteProjectForm = null;
+            formToSubmit.submit();
+        }
+
+        document.getElementById('delete-project-dialog')?.addEventListener('click', function (e) {
+            if (e.target === this) {
+                closeDeleteProjectDialog();
+            }
+        });
     </script>
     @include('partials.upgrade_checkout_modal', ['plans' => $plans ?? []])
 </body>

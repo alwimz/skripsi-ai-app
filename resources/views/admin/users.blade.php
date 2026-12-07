@@ -658,6 +658,12 @@
                                     </span>
                                     @if((int) ($u->project_quota_used ?? 0) > (int) ($u->projects_count ?? 0))
                                         <div style="font-size:10.5px; color:#fbbf24; margin-top:3px;">Terpakai tanpa draf aktif</div>
+                                        @if(in_array($uPlan, ['starter', 'hemat'], true))
+                                            <form action="{{ route('admin.users.restoreQuota', ['id' => $u->id]) }}" method="POST" style="margin-top:5px;">
+                                                @csrf
+                                                <button type="submit" title="Kembalikan 1 slot kuota terpakai" style="padding:3px 8px; border-radius:6px; border:1px solid rgba(251,191,36,0.45); background:rgba(245,158,11,0.2); color:#fde68a; font-size:10.5px; font-weight:700; cursor:pointer;">+1 Kuota</button>
+                                            </form>
+                                        @endif
                                     @endif
                                 </td>
                                 <td>
