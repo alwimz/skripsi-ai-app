@@ -700,8 +700,11 @@ class AuditUpgradesTest extends TestCase
         $allArticles = \App\Http\Controllers\BlogController::getArticles();
         $this->assertGreaterThanOrEqual(18, count($allArticles));
 
-        $blogIdxHtml = $this->get('/blog')->assertOk()->getContent();
-        $this->assertStringContainsString('"@type":"ItemList"', (string) $blogIdxHtml);
+        $blogIdxHtml = (string) $this->get('/blog')->assertOk()->getContent();
+        $this->assertStringContainsString('"@type":"ItemList"', $blogIdxHtml);
+        $this->assertStringContainsString('id="blog-category-tabs"', $blogIdxHtml);
+        $this->assertStringContainsString('data-cat="Ide &amp; Judul Skripsi"', $blogIdxHtml);
+        $this->assertStringNotContainsString('onclick="filterBlogArticles(', $blogIdxHtml);
 
         $sitemapXml = (string) $this->get('/sitemap.xml')->assertOk()->getContent();
         foreach ($allArticles as $art) {

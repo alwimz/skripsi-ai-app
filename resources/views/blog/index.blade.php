@@ -93,7 +93,14 @@
         .eyebrow { display: inline-block; padding: 4px 12px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-size: 12px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; margin-bottom: 14px; }
         .hero h1 { font-size: clamp(26px, 4vw, 40px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; margin-bottom: 14px; color: #0f172a; }
         .hero p { max-width: 660px; margin: 0 auto 22px; color: #475569; font-size: 15.5px; }
-        .blog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; padding-bottom: 58px; }
+        .blog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; padding-bottom: 58px; }
+        .blog-filter-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+        .blog-cat-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+        .blog-cat-chip { padding: 7px 14px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit; transition: all 0.15s ease; user-select: none; }
+        .blog-cat-chip:hover { border-color: #2563eb; color: #2563eb; }
+        .blog-cat-chip.active { border-color: #2563eb; background: #2563eb; color: #fff; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22); }
+        .blog-search-box { padding: 8px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-size: 13px; min-width: 230px; flex: 0 1 280px; font-family: inherit; outline: none; transition: border-color 0.15s ease; }
+        .blog-search-box:focus { border-color: #2563eb; }
         .blog-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 22px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
         .blog-card:hover { transform: translateY(-2px); border-color: #93c5fd; box-shadow: 0 14px 30px -12px rgba(37, 99, 235, 0.16); }
         .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -143,21 +150,25 @@
         </section>
 
         <section class="container">
-            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:22px;">
-                <div style="display:flex; flex-wrap:wrap; gap:8px;" role="tablist" aria-label="Filter Kategori Artikel">
-                    <button type="button" class="blog-cat-chip active" data-cat="all" onclick="filterBlogArticles('all', this)"
-                        style="padding:7px 14px; border-radius:999px; border:1px solid #2563eb; background:#2563eb; color:#fff; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit;">
+            @php
+                $catCounts = [];
+                foreach ($articles as $aCountItem) {
+                    $cKey = $aCountItem['category'] ?? 'Lainnya';
+                    $catCounts[$cKey] = ($catCounts[$cKey] ?? 0) + 1;
+                }
+            @endphp
+            <div class="blog-filter-bar">
+                <div class="blog-cat-tabs" id="blog-category-tabs" role="tablist" aria-label="Filter Kategori Artikel">
+                    <button type="button" class="blog-cat-chip active" role="tab" aria-selected="true" data-cat="all">
                         Semua ({{ count($articles) }})
                     </button>
                     @foreach($blogCategories as $catName)
-                        <button type="button" class="blog-cat-chip" data-cat="{{ $catName }}" onclick="filterBlogArticles(@json($catName), this)"
-                            style="padding:7px 14px; border-radius:999px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit;">
-                            {{ $catName }}
+                        <button type="button" class="blog-cat-chip" role="tab" aria-selected="false" data-cat="{{ $catName }}">
+                            {{ $catName }} ({{ $catCounts[$catName] ?? 0 }})
                         </button>
                     @endforeach
                 </div>
-                <input type="search" id="blog-search-input" oninput="filterBlogArticles()" placeholder="Cari jurusan atau topik skripsi..."
-                    style="padding:8px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; font-size:13px; min-width:230px; flex:0 1 270px; font-family:inherit; outline:none;">
+                <input type="search" id="blog-search-input" class="blog-search-box" placeholder="Cari jurusan atau topik skripsi..." aria-label="Cari artikel blog">
             </div>
 
             <div class="blog-grid" id="blog-articles-grid">
@@ -178,30 +189,75 @@
                     </a>
                 @endforeach
             </div>
+
+            <div id="blog-empty-state" style="display:none; text-align:center; padding:38px 20px 64px; color:#475569;">
+                <p style="font-size:15px; font-weight:600; color:#0f172a; margin-bottom:6px;">Belum ada artikel yang cocok dengan filter tersebut.</p>
+                <p style="font-size:13.5px; margin-bottom:14px;">Coba kata kunci lain atau tampilkan semua kategori artikel.</p>
+                <button type="button" id="blog-reset-filter-btn" class="btn btn-outline" style="cursor:pointer; font-family:inherit;">Reset Filter</button>
+            </div>
         </section>
     </main>
 
     <script>
-        let activeBlogCat = 'all';
-        function filterBlogArticles(cat, btnEl) {
-            if (typeof cat === 'string') {
-                activeBlogCat = cat;
-                document.querySelectorAll('.blog-cat-chip').forEach((b) => {
-                    const isAct = b === btnEl;
-                    b.style.background = isAct ? '#2563eb' : '#fff';
-                    b.style.color = isAct ? '#fff' : '#334155';
-                    b.style.borderColor = isAct ? '#2563eb' : '#cbd5e1';
+        (function () {
+            let activeBlogCat = 'all';
+            const tabsWrap = document.getElementById('blog-category-tabs');
+            const searchInput = document.getElementById('blog-search-input');
+            const emptyState = document.getElementById('blog-empty-state');
+            const resetBtn = document.getElementById('blog-reset-filter-btn');
+
+            function applyBlogFilter() {
+                const q = ((searchInput && searchInput.value) || '').trim().toLowerCase();
+                let visibleCount = 0;
+                document.querySelectorAll('#blog-articles-grid .blog-card').forEach(function (card) {
+                    const cCat = card.getAttribute('data-category') || '';
+                    const txt = (card.textContent || '').toLowerCase();
+                    const matchCat = (activeBlogCat === 'all' || cCat === activeBlogCat);
+                    const matchQ = (!q || txt.indexOf(q) !== -1);
+                    const show = (matchCat && matchQ);
+                    card.style.display = show ? 'flex' : 'none';
+                    if (show) {
+                        visibleCount++;
+                    }
+                });
+                if (emptyState) {
+                    emptyState.style.display = visibleCount === 0 ? 'block' : 'none';
+                }
+            }
+
+            function selectCategoryChip(btn) {
+                if (!btn) return;
+                activeBlogCat = btn.getAttribute('data-cat') || 'all';
+                document.querySelectorAll('.blog-cat-chip').forEach(function (b) {
+                    const isAct = (b === btn);
+                    b.classList.toggle('active', isAct);
+                    b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+                });
+                applyBlogFilter();
+            }
+
+            if (tabsWrap) {
+                tabsWrap.addEventListener('click', function (e) {
+                    const chip = e.target.closest('.blog-cat-chip');
+                    if (chip) {
+                        e.preventDefault();
+                        selectCategoryChip(chip);
+                    }
                 });
             }
-            const q = (document.getElementById('blog-search-input')?.value || '').trim().toLowerCase();
-            document.querySelectorAll('#blog-articles-grid .blog-card').forEach((card) => {
-                const cCat = card.getAttribute('data-category') || '';
-                const txt = (card.textContent || '').toLowerCase();
-                const matchCat = (activeBlogCat === 'all' || cCat === activeBlogCat);
-                const matchQ = (!q || txt.includes(q));
-                card.style.display = (matchCat && matchQ) ? 'flex' : 'none';
-            });
-        }
+
+            if (searchInput) {
+                searchInput.addEventListener('input', applyBlogFilter);
+            }
+
+            if (resetBtn) {
+                resetBtn.addEventListener('click', function () {
+                    if (searchInput) searchInput.value = '';
+                    const allBtn = document.querySelector('.blog-cat-chip[data-cat="all"]');
+                    selectCategoryChip(allBtn);
+                });
+            }
+        })();
     </script>
     @include('partials.public_footer')
 </body>
