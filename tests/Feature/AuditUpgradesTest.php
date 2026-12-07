@@ -377,7 +377,8 @@ class AuditUpgradesTest extends TestCase
             'metode_penelitian' => 'Kuantitatif (Survei / Regresi)',
             'bab1_content' => "1.1 Latar Belakang Masalah\nKomentar TikTok dapat diklasifikasikan secara otomatis (Nasution & Sriani, 2026; Yusra & Putri, 2026). Nasution dan Sriani (2026) menegaskan pentingnya normalisasi slang.",
             'bab2_content' => "2.1 Landasan Teori\nTeori Naive Bayes (Manning et al., 2008).\n\nTabel 2.1 Sintesis Penelitian Terdahulu\n| No | Peneliti & Tahun | Judul |\n|---|---|---|\n| 1 | Putra & Sari, 2025 | Klasifikasi Kosmetik |\n\nGambar 2.1 Bagan Kerangka Pemikiran\n```\n[Permasalahan Empiris: Volume komentar TikTok produk kosmetik lokal\nyang besar dan tidak dapat dipantau secara manual]\n↓\n[Landasan Teoretis: Pra-pemrosesan teks bahasa gaul,\npembobotan TF-IDF, dan teorema Multinomial Naive Bayes]\n↓\n[Pengembangan Modul: Implementasi pipeline klasifikasi empat kelas\npada aplikasi berbasis web]\n↓\n[Evaluasi Kinerja: Pengujian Confusion Matrix (akurasi, presisi, recall,\nF1-score) serta pengujian Black-Box]\n↓\n[Luaran Penelitian: Modul klasifikasi komentar TikTok yang akurat\ndan siap digunakan pelaku usaha kosmetik lokal]\n```",
-            'bab3_content' => "3.1 Desain Penelitian\nProsedur ini menguji hipotesis yang telah dirumuskan pada Bab II.\n\nGambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian\n```\n[Mulai]\n↓\n[Pengumpulan Dataset Komentar TikTok Produk Kosmetik Lokal]\n↓\n[Pra-Pemrosesan Data (Case Folding, Cleaning, Stemming)]\n↓\n[Pembagian Data Latih 80% dan Data Uji 20%]\n↓\n[Pengujian Black-Box Valid?]\n↓\n[Evaluasi Confusion Matrix]\n↓\n[Selesai]\n```",
+            'citation_validation' => json_encode(['sitasi' => ['gaya' => 'APA 7th', 'tahun_min' => '2023', 'asal' => 'Indonesia']], JSON_UNESCAPED_UNICODE),
+            'bab3_content' => "3.1 Desain Penelitian dan Alur Sistem\nSistem ini menguji hipotesis yang telah dirumuskan pada Bab II.\n\nGambar 3.1 Flowchart Alur Kerja Sistem Klasifikasi\n```\n[Mulai]\n↓\n[Input Data Komentar TikTok pada Antarmuka Web]\n↓\n[Format dan Isi Data Komentar Valid?]\n↓\n[Pra-Pemrosesan Teks Otomatis (Case Folding, Cleaning, Stemming)]\n↓\n[Pembobotan Fitur TF-IDF dan Klasifikasi Naive Bayes]\n↓\n[Output Label Kelas Opini dan Visualisasi Web]\n↓\n[Selesai]\n```",
             'bab4_content' => "4.1 Hasil Pengujian\nDataset final melibatkan 1.200 komentar TikTok. Model Multinomial Naive Bayes mencapai akurasi keseluruhan sebesar 86,25% pada data uji.",
             'bab5_content' => "5.1 Kesimpulan\n1. Model mencapai akurasi 86,25%.",
         ]);
@@ -466,10 +467,10 @@ class AuditUpgradesTest extends TestCase
                     . "const IntersectionObserver = function(){ return {observe:()=>{},disconnect:()=>{}}; };\n"
                     . "function fetch(){ return Promise.resolve({ok:true,json:()=>Promise.resolve({})}); }\n"
                     . $mainScript . "\n"
-                    . "const citHtml = formatInlineMarkdown('Penelitian (Nasution & Sriani, 2026; Yusra & Putri, 2026) serta Nasution dan Sriani (2026).');\n"
+                    . "const citHtml = formatInlineMarkdown('Menurut Nasution dan Sriani (2026), penelitian (Nasution & Sriani, 2026; Yusra & Putri, 2026) valid.');\n"
                     . "const bab3Html = markdownToAcademicHtml(" . json_encode((string) $project->bab3_content) . ");\n"
                     . "const bab2Html = markdownToAcademicHtml(" . json_encode((string) $project->bab2_content) . ");\n"
-                    . "console.log(JSON.stringify({ citHtml, bab3HasPolygon: bab3Html.includes('<polygon'), bab3HasCapsule: /rx=\"1[4-9]|2[0-9]\"/.test(bab3Html), bab2RectCount: (bab2Html.match(/<rect /g) || []).length }));\n"
+                    . "console.log(JSON.stringify({ citHtml, bab3HasPolygon: bab3Html.includes('<polygon'), bab3HasCapsule: /rx=\"1[4-9]|2[0-9]\"/.test(bab3Html), bab2RectCount: (bab2Html.match(/<rect /g) || []).length, bab2HasEllipsis: bab2Html.includes('...') }));\n"
                     . "process.exit(0);\n";
 
                 $tmpHarness = sys_get_temp_dir() . '/skripsi_preview_harness_' . uniqid() . '.js';
@@ -482,14 +483,29 @@ class AuditUpgradesTest extends TestCase
                 $jsonLine = end($outLines) ?: '{}';
                 $resObj = json_decode($jsonLine, true);
                 $this->assertIsArray($resObj);
+                $this->assertStringContainsString('data-author="Nasution dan Sriani"', $resObj['citHtml']);
+                $this->assertStringNotContainsString('data-author="Menurut ', $resObj['citHtml']);
                 $this->assertStringContainsString('data-author="Nasution &amp; Sriani"', $resObj['citHtml']);
                 $this->assertStringContainsString('data-author="Yusra &amp; Putri"', $resObj['citHtml']);
                 $this->assertGreaterThanOrEqual(3, substr_count($resObj['citHtml'], 'academic-cite-badge cite-blue'));
-                $this->assertTrue($resObj['bab3HasPolygon'], 'Web Preview Gambar 3.1 harus merender jajar genjang/belah ketupat (<polygon>), bukan kotak framework biasa!');
-                $this->assertTrue($resObj['bab3HasCapsule'], 'Web Preview Gambar 3.1 harus merender kapsul oval MULAI/SELESAI!');
-                // 1 background rect + tepat 5 kotak kerangka berpikir = 6 <rect> (bukan 11 dari 10 kotak pecah!)
+                $this->assertTrue($resObj['bab3HasPolygon'], 'Web Preview Gambar 3.1 Flowchart Sistem harus merender jajar genjang/belah ketupat (<polygon>)!');
+                $this->assertTrue($resObj['bab3HasCapsule'], 'Web Preview Gambar 3.1 Flowchart Sistem harus merender kapsul oval MULAI/SELESAI!');
                 $this->assertSame(6, $resObj['bab2RectCount']);
+                $this->assertFalse($resObj['bab2HasEllipsis'], 'Bagan Kerangka Pemikiran Gambar 2.1 DILARANG memotong teks dengan elipsis (...)!');
             }
         }
+
+        // 8. Verifikasi kepatuhan pengaturan sitasi form proyek (Asal: Indonesia & Tahun >= 2023) + Tabel PDF Full-Grid
+        $refMaster = new \ReflectionMethod($ctrl, 'promptMaster');
+        $refMaster->setAccessible(true);
+        $masterOut = $refMaster->invoke($ctrl, $project);
+        $this->assertStringContainsString('INDONESIA SAJA', $masterOut);
+        $this->assertStringNotContainsString('Manning, Raghavan', $masterOut);
+
+        $refPdfFmt = new \ReflectionMethod($ctrl, 'formatAcademicContentForPdf');
+        $refPdfFmt->setAccessible(true);
+        $pdfTblHtml = $refPdfFmt->invoke($ctrl, (string) $project->bab2_content, $itTitle);
+        $this->assertStringContainsString('border:0.75pt solid #000000', $pdfTblHtml);
+        $this->assertStringContainsString('border:0.65pt solid #000000', $pdfTblHtml);
     }
 }

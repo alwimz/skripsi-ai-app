@@ -2966,16 +2966,24 @@
                 return stashCiteHtml(`<span class="cite-blue" style="cursor:default;">(</span>${innerSpans}<span class="cite-blue" style="cursor:default;">)</span>`);
             });
 
-            // B. Sitasi Naratif: "Muflih dan Santosa (2023)", "Nasution & Sriani (2026)", "Manning, Raghavan, dan Schütze (2008)", "Anggraini et al. (2025)", "Fitroh dkk. (2026)"
+            // B. Sitasi Naratif: pisahkan kata pengantar kalimat ("Menurut ", "Berdasarkan ", "Penelitian ", dll.) agar TIDAK ikut masuk ke nama penulis!
+            const leadingProseWordsRe = /^((?:(?:Menurut|Berdasarkan|Dalam|Oleh|Sejalan|Sebagaimana|Penelitian|Studi|Temuan|Hasil|Laporan|Data|Teori|Metode|Pendekatan|Pandangan|Sementara|Sedangkan|Namun|Selain|Seperti|Misalnya)\s+)+)/u;
             out = out.replace(/\b([A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+(?:\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+){0,2}(?:\s+(?:et\s+al\.?|dkk\.?)|(?:,\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+){0,3},?\s+(?:dan|and|&amp;)\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+(?:\s+[A-ZÀ-Ÿ][a-zA-ZÀ-ÿ'\-]+){0,2})?)\s*\(((?:19|20)\d{2}[a-z]?(?:\s*[:,]\s*(?:hlm\.?|hal\.?|pp?\.?)?\s*\d+(?:[\-–]\d+)?)?)\)/gu, (match, author, yearPart) => {
-                const authorClean = author.replace(/&amp;/g, '&').replace(/&#039;/g, "'").trim();
+                let rawAuthorDec = author.replace(/&amp;/g, '&').replace(/&#039;/g, "'");
+                let leadingPrefix = '';
+                const mLead = rawAuthorDec.match(leadingProseWordsRe);
+                if (mLead) {
+                    leadingPrefix = mLead[1];
+                    rawAuthorDec = rawAuthorDec.slice(leadingPrefix.length);
+                }
+                const authorClean = rawAuthorDec.trim();
                 const firstWord = (authorClean.split(/[\s,]+/)[0] || '').toLowerCase().replace(/[^a-z]/g, '');
-                if (!firstWord || skipCiteWords.includes(firstWord)) {
+                if (!firstWord || firstWord.length < 2 || skipCiteWords.includes(firstWord) || /^(?:menurut|berdasarkan|dalam|oleh|penelitian|studi|temuan|hasil|laporan|data|teori|metode|pendekatan|pandangan)$/i.test(firstWord)) {
                     return match;
                 }
                 const year = ((yearPart.match(/(?:19|20)\d{2}/) || [])[0]) || '';
-                const cleanFull = match.replace(/&amp;/g, '&').replace(/&#039;/g, "'");
-                return stashCiteHtml(makeCiteSpan(cleanFull, authorClean, year));
+                const cleanCiteDisplay = `${authorClean} (${yearPart.replace(/&amp;/g, '&').replace(/&#039;/g, "'")})`;
+                return escapeHtml(leadingPrefix) + stashCiteHtml(makeCiteSpan(cleanCiteDisplay, authorClean, year));
             });
 
             // C. Sitasi Numerik IEEE: "[1]", "[1, 2]", "[2]-[4]"
@@ -2998,7 +3006,8 @@
         function findMatchedDpEntry(author, year) {
             const dpText = chapterContents.daftar_pustaka || '';
             const lines = dpText.split(/\n+/);
-            const primaryAuthor = (author || '').split(/[\s,]+/)[0].replace(/[^a-zA-ZÀ-ÿ]/g, '');
+            const strippedAuthor = String(author || '').replace(/^(?:(?:menurut|berdasarkan|dalam|oleh|sejalan|sebagaimana|penelitian|studi|temuan|hasil|laporan|data|teori|metode|pendekatan|pandangan)\s+)+/iu, '').trim();
+            const primaryAuthor = strippedAuthor.split(/[\s,]+/)[0].replace(/[^a-zA-ZÀ-ÿ]/g, '');
             if (!primaryAuthor || primaryAuthor.length < 2) return '';
             const regex = new RegExp('\\b' + primaryAuthor + '\\b.*?' + (year ? '\\b' + year + '\\b' : ''), 'i');
             let matchedEntry = lines.find(line => regex.test(line)) || '';
@@ -3958,8 +3967,8 @@
             if (decisionIdx >= 0 && idx === decisionIdx) {
                 return 'decision';
             }
-            if (!/penyusunan\s+laporan|laporan\s+hasil|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i.test(lower)
-                && /dataset|pengumpulan\s+data|input|output|korpus|akuisisi\s+data|scraping|crawling/i.test(lower)) {
+            if (!/penyusunan\s+laporan|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i.test(lower)
+                && /\b(input|output|masukan|keluaran|unggah\s+data|tampilkan\s+hasil|menampilkan\s+hasil|visualisasi\s+hasil|hasil\s+klasifikasi\s+pada|dataset|akuisisi\s+data)\b/i.test(lower)) {
                 return 'io';
             }
             if (/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|perancangan\s+sistem|tokeniz|stemming/i.test(lower)) {
@@ -3968,9 +3977,10 @@
             return 'process';
         }
 
-        function wrapDiagramLinesJs(text, maxChars = 34, maxLines = 5) {
+        function wrapDiagramLinesJs(text, maxChars = 34, maxLines = 12) {
             const clean = String(text || '').replace(/\s+/g, ' ').trim();
             if (!clean) return [''];
+            const effMax = Math.max(8, maxLines);
             const words = clean.split(' ');
             const lines = [];
             let current = '';
@@ -3983,7 +3993,7 @@
                 } else {
                     lines.push(current);
                     current = w;
-                    if (lines.length >= maxLines - 1) {
+                    if (lines.length >= effMax - 1) {
                         const rest = words.slice(i + 1).join(' ');
                         if (rest) current += ' ' + rest;
                         break;
@@ -3991,15 +4001,104 @@
                 }
             }
             if (current) lines.push(current);
-            if (lines.length > 0 && lines[lines.length - 1].length > maxChars + 6) {
-                lines[lines.length - 1] = lines[lines.length - 1].slice(0, maxChars + 3).trimEnd() + '...';
-            }
             return lines;
         }
 
-        function buildAcademicFlowchartSvgJs(rawNodesInput, isFramework = false) {
-            const useAnsiSymbols = Boolean(IS_ANSI_FLOWCHART_PRODI);
+        function isTrueSystemFlowchartJs(nodes, captionText, prodiIsAnsi) {
+            if (!prodiIsAnsi) return false;
+            const joined = (nodes.join(' | ') + ' | ' + String(captionText || '')).toLowerCase();
+            if (/alur\s+(?:kerja\s+)?sistem|flowchart\s+(?:alur\s+)?(?:kerja\s+)?(?:sistem|algoritma|modul|aplikasi)|input\s+(?:data|komentar|citra|pengguna|kriteria)|tampilkan\s+hasil|output\s+(?:hasil|label|klasifikasi|prediksi|rekomendasi)/i.test(joined)
+                && !/penyusunan\s+laporan|studi\s+literatur|identifikasi\s+masalah|penarikan\s+kesimpulan\s+dan\s+saran/i.test(joined)) {
+                return true;
+            }
+            if (/prosedur\s+penelitian|tahapan\s+penelitian/i.test(String(captionText || ''))
+                && /penyusunan\s+laporan|studi\s+literatur|observasi\s+awal|identifikasi\s+masalah/i.test(joined)
+                && !nodes.some((n) => n.includes('?'))) {
+                return false;
+            }
+            return true;
+        }
+
+        function buildTwoPillarFrameworkSvgJs(nodes) {
+            const w = 560, centerCx = 280, fullW = 432, fullX = 64;
+            const colW = 244, leftX = 24, leftCx = 146, rightX = 292, rightCx = 414;
+            const gapY = 24;
+            let y = 10;
+            const cleanTexts = nodes.map((n) => String(n || '').replace(/[\u2192\u21D2]/g, '->').replace(/\u2190/g, '<-').replace(/\s+/g, ' ').trim());
+            const boxes = [];
+            const arrows = [];
+
+            const lines0 = wrapDiagramLinesJs(cleanTexts[0], 54, 10);
+            const h0 = Math.max(38, lines0.length * 13 + 14);
+            boxes.push({ x: fullX, y, w: fullW, h: h0, cx: centerCx, cy: Math.round(y + h0 / 2), lines: lines0, font: 9.6, lineH: 12.6 });
+            const prevBottom = y + h0;
+            y = prevBottom + gapY;
+
+            const linesL = wrapDiagramLinesJs(cleanTexts[1], 31, 12);
+            const linesR = wrapDiagramLinesJs(cleanTexts[2], 31, 12);
+            const row2H = Math.max(44, Math.max(linesL.length, linesR.length) * 12 + 16);
+            boxes.push({ x: leftX, y, w: colW, h: row2H, cx: leftCx, cy: Math.round(y + row2H / 2), lines: linesL, font: 9.1, lineH: 12.0 });
+            boxes.push({ x: rightX, y, w: colW, h: row2H, cx: rightCx, cy: Math.round(y + row2H / 2), lines: linesR, font: 9.1, lineH: 12.0 });
+
+            const midForkY = Math.round((prevBottom + y) / 2);
+            arrows.push({ kind: 'seg', x1: centerCx, y1: prevBottom, x2: centerCx, y2: midForkY });
+            arrows.push({ kind: 'seg', x1: leftCx, y1: midForkY, x2: rightCx, y2: midForkY });
+            arrows.push({ kind: 'arrow', x: leftCx, fromY: midForkY, toY: y });
+            arrows.push({ kind: 'arrow', x: rightCx, fromY: midForkY, toY: y });
+
+            const row2Bottom = y + row2H;
+            y = row2Bottom + gapY;
+            let prevCenterBottom = row2Bottom;
+
+            for (let i = 3; i < cleanTexts.length; i++) {
+                const linesI = wrapDiagramLinesJs(cleanTexts[i], 54, 10);
+                const hI = Math.max(38, linesI.length * 13 + 14);
+                boxes.push({ x: fullX, y, w: fullW, h: hI, cx: centerCx, cy: Math.round(y + hI / 2), lines: linesI, font: 9.6, lineH: 12.6 });
+                if (i === 3) {
+                    const midMergeY = Math.round((row2Bottom + y) / 2);
+                    arrows.push({ kind: 'seg', x1: leftCx, y1: row2Bottom, x2: leftCx, y2: midMergeY });
+                    arrows.push({ kind: 'seg', x1: rightCx, y1: row2Bottom, x2: rightCx, y2: midMergeY });
+                    arrows.push({ kind: 'seg', x1: leftCx, y1: midMergeY, x2: rightCx, y2: midMergeY });
+                    arrows.push({ kind: 'arrow', x: centerCx, fromY: midMergeY, toY: y });
+                } else {
+                    arrows.push({ kind: 'arrow', x: centerCx, fromY: prevCenterBottom, toY: y });
+                }
+                prevCenterBottom = y + hI;
+                y = prevCenterBottom + 18;
+            }
+
+            const totalH = (cleanTexts.length > 3 ? (y - 18) : row2Bottom) + 12;
+            const dispW = 470;
+            const dispH = Math.round(totalH * (dispW / w));
+            const parts = [];
+            parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${totalH}" style="width:100%; max-width:${dispW}px; height:auto; display:block; margin:0 auto;">`);
+            parts.push(`<rect x="0" y="0" width="${w}" height="${totalH}" fill="#ffffff"/>`);
+            boxes.forEach((bx) => {
+                parts.push(`<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" fill="#ffffff" stroke="#000000" stroke-width="1.35"/>`);
+                const startTy = bx.cy - ((bx.lines.length - 1) * bx.lineH / 2) + 3.2;
+                bx.lines.forEach((lt, li) => {
+                    const ty = (startTy + li * bx.lineH).toFixed(1);
+                    parts.push(`<text x="${bx.cx}" y="${ty}" text-anchor="middle" font-family="'Times New Roman', Times, serif" font-size="${bx.font}" fill="#000000">${escapeHtml(lt)}</text>`);
+                });
+            });
+            arrows.forEach((ar) => {
+                if (ar.kind === 'seg') {
+                    parts.push(`<line x1="${ar.x1}" y1="${ar.y1}" x2="${ar.x2}" y2="${ar.y2}" stroke="#000000" stroke-width="1.25"/>`);
+                } else {
+                    parts.push(`<line x1="${ar.x}" y1="${ar.fromY}" x2="${ar.x}" y2="${ar.toY - 5}" stroke="#000000" stroke-width="1.25"/>`);
+                    parts.push(`<polygon points="${ar.x - 4},${ar.toY - 6} ${ar.x + 4},${ar.toY - 6} ${ar.x},${ar.toY}" fill="#000000"/>`);
+                }
+            });
+            parts.push('</svg>');
+            return { svg: parts.join(''), height: dispH };
+        }
+
+        function buildAcademicFlowchartSvgJs(rawNodesInput, isFramework = false, captionHint = '') {
             let nodes = Array.isArray(rawNodesInput) ? rawNodesInput.map(n => String(n || '').trim()).filter(Boolean) : [];
+            if (isFramework && nodes.length >= 4) {
+                return buildTwoPillarFrameworkSvgJs(nodes);
+            }
+            const useAnsiSymbols = !isFramework && isTrueSystemFlowchartJs(nodes, captionHint, Boolean(IS_ANSI_FLOWCHART_PRODI));
             if (!isFramework && !useAnsiSymbols) {
                 while (nodes.length > 3 && /^(mulai|start)$/i.test(nodes[0])) nodes.shift();
                 while (nodes.length > 3 && /^(selesai|end|finish)$/i.test(nodes[nodes.length - 1])) nodes.pop();
@@ -4036,7 +4135,7 @@
                     : (type === 'decision' ? 28
                     : ((type === 'framework' || type === 'academic_box') ? 50
                     : ((type === 'io' || type === 'subprocess') ? 44 : 46)));
-                const lines = wrapDiagramLinesJs(text, maxChars, 4);
+                const lines = wrapDiagramLinesJs(text, maxChars, 10);
                 const lineCount = lines.length;
 
                 let boxW = 320;
@@ -4091,7 +4190,10 @@
                     const pts = `${cx},${iy} ${x + bw},${cy} ${cx},${iy + bh} ${x},${cy}`;
                     parts.push(`<polygon points="${pts}" fill="#ffffff" stroke="#000000" stroke-width="1.4"/>`);
 
-                    const targetIdx = Math.max(1, idx - 2);
+                    let targetIdx = Math.max(1, idx - 1);
+                    if (idx >= 3 && (layouts[idx - 1]?.type || '') !== 'io' && (layouts[idx - 2]?.type || '') === 'io') {
+                        targetIdx = idx - 2;
+                    }
                     const targetBox = layouts[targetIdx] || layouts[Math.max(0, idx - 1)];
                     const loopX = Math.min(w - 22, x + bw + 66);
                     const targetRightX = targetBox.x + targetBox.w;
@@ -4239,7 +4341,7 @@
                 ];
             }
 
-            const rendered = buildAcademicFlowchartSvgJs(nodes, isFramework);
+            const rendered = buildAcademicFlowchartSvgJs(nodes, isFramework, captionHtml);
             return `
                 <div class="academic-figure-container" data-diagram-height="${rendered.height}" data-raw-diagram="${rawB64}" style="margin: 14pt auto 16pt auto; max-width: 560px; width: 100%; background: transparent; text-align: center; page-break-inside: avoid; font-family: 'Times New Roman', serif;">
                     <div class="academic-diagram-scalable" contenteditable="false" data-scale="100" style="width: 100%;">${rendered.svg}</div>

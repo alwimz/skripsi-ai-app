@@ -1476,7 +1476,11 @@ class GeneratorController extends Controller
                     foreach ($cr->json()['message']['items'] ?? [] as $item) {
                         $title = trim((string) ($item['title'][0] ?? ''));
                         $year = (int) ($item['published']['date-parts'][0][0] ?? 0);
-                        if ($title === '' || $year < $tahunMin || $year > 2026 || isset($seenTitles[strtolower($title)])) {
+                        $venueCrCheck = trim((string) ($item['container-title'][0] ?? ''));
+                        if ($title === '' || $year < $tahunMin || $year > 2026 || isset($seenTitles[strtolower($title)]) || !$isRelevantTitle($title, $venueCrCheck)) {
+                            continue;
+                        }
+                        if ($wantId && !$wantInt && !preg_match('/\b(jurnal|indonesia|implementasi|analisis|pengaruh|pengembangan|klasifikasi|perancangan|sistem|evaluasi|penerapan|hubungan|studi)\b/iu', $title . ' ' . $venueCrCheck)) {
                             continue;
                         }
                         $authors = $item['author'] ?? [];
@@ -1551,14 +1555,61 @@ class GeneratorController extends Controller
         $topicHash = substr(md5(mb_strtolower(trim((string) $project->judul)) . '|' . mb_strtolower(trim((string) $project->prodi))), 0, 8);
         $sig = "{$tahunMin}|{$asal}|{$gayaSitasi}|{$sumberKey}|{$topicHash}";
 
-        $sigMatched = in_array((string) ($meta['verified_refs_sig'] ?? ''), [$sig, $sig . '|v2', $sig . '|v3'], true);
+        $asalLowCheck = strtolower(trim($asal));
+        $onlyIndoScope = (str_contains($asalLowCheck, 'indonesia') || str_contains($asalLowCheck, 'nasional')) && !str_contains($asalLowCheck, 'internasional') && !str_contains($asalLowCheck, 'semua');
+        $onlyIntScope = (str_contains($asalLowCheck, 'internasional') || str_contains($asalLowCheck, 'global')) && !str_contains($asalLowCheck, 'indonesia') && !str_contains($asalLowCheck, 'semua');
+
+        $filterCachedRef = function (array $r) use ($tahunMin, $onlyIndoScope, $onlyIntScope, $project): bool {
+            $ry = (int) ($r['year'] ?? 0);
+            if ($ry > 0 && ($ry < $tahunMin || $ry > 2026)) {
+                return false;
+            }
+            $rScope = strtolower((string) ($r['scope'] ?? ''));
+            $rTitle = (string) ($r['title'] ?? '');
+            $rVenue = (string) ($r['venue'] ?? '');
+            if ($onlyIndoScope) {
+                if ($rScope === 'internasional') {
+                    return false;
+                }
+                if ($rTitle !== '' && !preg_match('/\b(dan|pada|dalam|untuk|dengan|terhadap|menggunakan|analisis|klasifikasi|pengembangan|perancangan|pengaruh|hubungan|sistem|evaluasi|jurnal|indonesia)\b/iu', $rTitle . ' ' . $rVenue)) {
+                    return false;
+                }
+            } elseif ($onlyIntScope && $rScope === 'indonesia') {
+                return false;
+            }
+            // Tolak cache lama yang melenceng jauh dari kata kunci inti judul proyek (mis. "Filantropi Islam")
+            $qCore = strtolower($this->buildJournalSearchQuery((string) $project->judul, 6) . ' ' . self::translateAcademicIndonesianToEnglish((string) $project->judul));
+            $noise = ['media', 'sosial', 'social', 'indonesia', 'studi', 'study', 'analisis', 'analysis', 'pengembangan', 'development', 'modul', 'module', 'aplikasi', 'application', 'sistem', 'system', 'berbasis', 'based', 'produk', 'product', 'products', 'lokal', 'local', 'metode', 'method', 'pada', 'dalam', 'untuk', 'terhadap', 'dengan', 'menggunakan', 'using', 'web', 'online', 'digital'];
+            $stems = [];
+            foreach (preg_split('/[^a-z0-9]+/', $qCore) ?: [] as $tk) {
+                if (strlen($tk) >= 4 && !in_array($tk, $noise, true)) {
+                    $stems[] = strlen($tk) >= 6 ? substr($tk, 0, 5) : $tk;
+                }
+            }
+            if (!empty($stems) && $rTitle !== '') {
+                $hay = strtolower($rTitle . ' ' . $rVenue);
+                $hit = false;
+                foreach ($stems as $st) {
+                    if (str_contains($hay, $st)) {
+                        $hit = true;
+                        break;
+                    }
+                }
+                if (!$hit) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        $sigMatched = in_array((string) ($meta['verified_refs_sig'] ?? ''), [$sig . '|v4'], true);
         if (
             !$forceRefresh
             && !empty($meta['verified_refs'])
             && is_array($meta['verified_refs'])
-            && ((($meta['verified_refs_sig'] ?? '') === ($sig . '|v3')) || ($sigMatched && count($meta['verified_refs']) >= 16))
+            && $sigMatched
         ) {
-            return $meta['verified_refs'];
+            return array_values(array_filter($meta['verified_refs'], fn ($r) => is_array($r) && $filterCachedRef($r)));
         }
 
         $sumberArrList = is_array($sitasi['sumber'] ?? null) ? $sitasi['sumber'] : [];
@@ -1591,11 +1642,14 @@ class GeneratorController extends Controller
             $fetched = array_merge($fetched, $fetchedMethod);
         }
 
-        // Pertahankan referensi tersimpan manual (atau cache dengan signature sama saat offline/test) lalu perkaya hingga 28 jurnal ber-DOI
+        // Pertahankan hanya referensi manual/valid yang lolos filter Tahun Minimum, Asal Referensi & Relevansi Topik
         $existingSaved = [];
         if (!empty($meta['verified_refs']) && is_array($meta['verified_refs'])) {
             foreach ($meta['verified_refs'] as $oldRef) {
-                if (!is_array($oldRef) || (empty($oldRef['manual_saved']) && !$sigMatched)) {
+                if (!is_array($oldRef) || !$filterCachedRef($oldRef)) {
+                    continue;
+                }
+                if (empty($oldRef['manual_saved']) && !empty($fetched)) {
                     continue;
                 }
                 $oldRef['formatted'] = $this->formatVerifiedReferenceEntry($oldRef, $gayaSitasi);
@@ -1609,6 +1663,9 @@ class GeneratorController extends Controller
             $seen[strtolower((string) ($m['title'] ?? ''))] = true;
         }
         foreach ($fetched as $f) {
+            if (!$filterCachedRef($f)) {
+                continue;
+            }
             $k = strtolower((string) ($f['title'] ?? ''));
             if ($k !== '' && !isset($seen[$k])) {
                 $seen[$k] = true;
@@ -1619,7 +1676,7 @@ class GeneratorController extends Controller
 
         if (!empty($merged)) {
             $meta['verified_refs'] = $merged;
-            $meta['verified_refs_sig'] = $sig . '|v3';
+            $meta['verified_refs_sig'] = $sig . '|v4';
             $project->citation_validation = json_encode($meta, JSON_UNESCAPED_UNICODE);
             try {
                 if ($project->exists) {
@@ -2219,7 +2276,7 @@ class GeneratorController extends Controller
         $minTargetRefs = ($b4 !== '' || $b5 !== '') ? 20 : (($b2 !== '' && $b3 !== '') ? 15 : 8);
 
         $prompt = "Tulis DAFTAR PUSTAKA lengkap dan komprehensif dalam format {$gayaSitasi} untuk naskah ilmiah berjudul '{$project->judul}' (Program Studi: {$project->prodi}).\n"
-            . "Asal Referensi: {$asalRef} | Tahun Terbit Minimum Utama: {$tahunMin}–2026 (tetap WAJIB sertakan buku metodologi/teori induk atau instrumen baku yang benar-benar disitasi di dalam naskah).\n"
+            . "Asal Referensi Wajib: {$asalRef} | Tahun Terbit Wajib: {$tahunMin}–2026 (HANYA tulis referensi yang benar-benar disitasi di dalam naskah Bab I–V di bawah; DILARANG memasukkan referensi yatim yang tidak disitasi di naskah!).\n"
             . $verifiedBlock
             . $citationsBlock
             . $refUploadNote
@@ -2385,10 +2442,33 @@ class GeneratorController extends Controller
             return;
         }
 
+        $gayaLowerCheck = strtolower($gayaSitasi);
+        $isNumberedCheck = str_contains($gayaLowerCheck, 'ieee') || str_contains($gayaLowerCheck, 'vancouver');
+        $citedSurnames = [];
+        foreach ($citationsList as $cItem) {
+            if (preg_match('/^([A-Za-zÀ-ÿ\'\-]{2,})/u', trim((string) $cItem), $mSn)) {
+                $citedSurnames[strtolower($mSn[1])] = true;
+            }
+        }
+
         $currentDp = trim((string) ($project->daftar_pustaka ?? ''));
-        $dpLines = $currentDp !== ''
+        $rawDpLines = $currentDp !== ''
             ? array_values(array_filter(array_map('trim', explode("\n", $currentDp)), fn ($l) => mb_strlen($l) >= 12))
             : [];
+
+        // Buang entri Daftar Pustaka lama yang sudah tidak lagi disitasi di Bab I-V (mis. setelah mahasiswa Susun Ulang Bab)
+        $dpLines = [];
+        $pruned = false;
+        foreach ($rawDpLines as $existingLine) {
+            if (!$isNumberedCheck && !empty($citedSurnames) && preg_match('/^([A-Za-zÀ-ÿ\'\-]{2,})/u', ltrim($existingLine, '* '), $mLead)) {
+                $leadLow = strtolower($mLead[1]);
+                if (!isset($citedSurnames[$leadLow])) {
+                    $pruned = true;
+                    continue;
+                }
+            }
+            $dpLines[] = $existingLine;
+        }
         $existingLower = strtolower(implode("\n", $dpLines));
 
         $added = false;
@@ -2403,7 +2483,7 @@ class GeneratorController extends Controller
             }
         }
 
-        if ($added) {
+        if ($added || $pruned) {
             $dpLines = array_map(function (string $line): string {
                 return (string) preg_replace_callback('/^([A-Z]{3,})(,\s+[A-Z]\.)/u', function ($mCap) {
                     if (in_array($mCap[1], ['WHO', 'BPS', 'OJK', 'BMKG', 'BPOM', 'BPJS', 'IEEE', 'UNICEF', 'UNESCO', 'APJII', 'ASEAN'], true)) {
@@ -2739,7 +2819,7 @@ class GeneratorController extends Controller
                     $figures[] = ['label' => 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian', 'page' => (string) min($pageMap[$key]['end'], $basePage + max(0, $chapPages - 1))];
                 } elseif ($key === 'bab3' && !isset($seen['3.1'])) {
                     $seen['3.1'] = true;
-                    $figures[] = ['label' => 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian', 'page' => (string) min($pageMap[$key]['end'], $basePage + max(0, $chapPages - 1))];
+                    $figures[] = ['label' => 'Gambar 3.1 Bagan Alur Prosedur Penelitian', 'page' => (string) min($pageMap[$key]['end'], $basePage + max(0, $chapPages - 1))];
                 }
             }
         }
@@ -2801,6 +2881,31 @@ class GeneratorController extends Controller
     /**
      * Klasifikasi simbol flowchart standar ANSI / ISO 5807 (IT & Teknik) atau Kotak Bagan Akademik Bersih (Non-IT)
      */
+    /**
+     * Deteksi apakah blok diagram Bab III berisi tahapan administratif riset ("Studi Literatur", "Penyusunan Laporan", "Observasi Lapangan")
+     * vs Flowchart Alur Kerja Sistem / Algoritma (Input Pengguna -> Validasi -> Proses Komputasi -> Output Sistem).
+     * Simbol Flowchart ANSI (Oval Mulai/Selesai + Jajar Genjang I/O) HANYA dipakai pada Flowchart Alur Kerja Sistem / Algoritma!
+     */
+    private function isTrueSystemOrAlgorithmFlowchart(array $nodes, string $caption, bool $prodiIsItOrEng): bool
+    {
+        if (!$prodiIsItOrEng) {
+            return false;
+        }
+        $joined = mb_strtolower(implode(' | ', $nodes) . ' | ' . $caption);
+        if (preg_match('/alur\s+(?:kerja\s+)?sistem|flowchart\s+(?:alur\s+)?(?:kerja\s+)?(?:sistem|algoritma|modul|aplikasi)|input\s+(?:data|komentar|citra|pengguna|kriteria)|tampilkan\s+hasil|output\s+(?:hasil|label|klasifikasi|prediksi|rekomendasi)/iu', $joined)
+            && !preg_match('/penyusunan\s+laporan|studi\s+literatur|identifikasi\s+masalah|penarikan\s+kesimpulan\s+dan\s+saran/iu', $joined)) {
+            return true;
+        }
+        // Bila diagram lama berjudul "Prosedur Penelitian" dan memuat "Penyusunan Laporan" / "Studi Literatur" tanpa percabangan validasi sistem '?',
+        // render sebagai Bagan Alur Tahapan Penelitian (kotak akademik bersih) agar tidak salah memakai jajar genjang sistem pada prosedur riset!
+        if (preg_match('/prosedur\s+penelitian|tahapan\s+penelitian/iu', $caption)
+            && preg_match('/penyusunan\s+laporan|studi\s+literatur|observasi\s+awal|identifikasi\s+masalah/iu', $joined)
+            && !str_contains(implode(' ', $nodes), '?')) {
+            return false;
+        }
+        return true;
+    }
+
     private function classifyFlowchartNode(string $nodeText, int $idx, int $total, bool $isFramework, int $decisionIdx, bool $useAnsiSymbols = true): string
     {
         if ($isFramework) {
@@ -2819,9 +2924,9 @@ class GeneratorController extends Controller
         if ($decisionIdx >= 0 && $idx === $decisionIdx) {
             return 'decision';
         }
-        // Penyusunan laporan / dokumentasi akhir adalah proses (persegi panjang), BUKAN simbol Input/Output (jajar genjang)!
-        if (!preg_match('/penyusunan\s+laporan|laporan\s+hasil|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i', $lower)
-            && preg_match('/dataset|pengumpulan\s+data|input|output|korpus|akuisi(?:si)?\s+data|scraping|crawling/i', $lower)) {
+        // Input & Output Sistem menggunakan Jajar Genjang ANSI (penyusunan laporan penelitian dikecualikan)
+        if (!preg_match('/penyusunan\s+laporan|laporan\s+akhir|dokumentasi\s+akhir|penarikan\s+kesimpulan/i', $lower)
+            && preg_match('/\b(input|output|masukan|keluaran|unggah\s+data|tampilkan\s+hasil|menampilkan\s+hasil|visualisasi\s+hasil|hasil\s+klasifikasi\s+pada|dataset|akuisisi\s+data)\b/i', $lower)) {
             return 'io';
         }
         if (preg_match('/pra-pemrosesan|preprocessing|sub-proses|ekstraksi\s+fitur|pembobotan|tf-idf|perancangan\s+sistem|tokeniz|stemming/i', $lower)) {
@@ -2831,14 +2936,15 @@ class GeneratorController extends Controller
     }
 
     /**
-     * Pecah teks panjang menjadi baris-baris rapi agar muat di dalam kotak/simbol diagram
+     * Pecah teks menjadi baris-baris utuh TANPA memotong kata dengan '...' (seluruh teks tampil lengkap 100% di dalam kotak!)
      */
-    private function wrapDiagramLines(string $text, int $maxChars = 34, int $maxLines = 3): array
+    private function wrapDiagramLines(string $text, int $maxChars = 34, int $maxLines = 12): array
     {
         $clean = trim(preg_replace('/\s+/', ' ', $text));
         if ($clean === '') {
             return [''];
         }
+        $effMaxLines = max(8, $maxLines);
         $words = explode(' ', $clean);
         $lines = [];
         $current = '';
@@ -2850,8 +2956,7 @@ class GeneratorController extends Controller
             } else {
                 $lines[] = $current;
                 $current = $w;
-                if (count($lines) >= $maxLines - 1) {
-                    // Gabungkan sisa kata di baris terakhir dengan batas aman
+                if (count($lines) >= $effMaxLines - 1) {
                     break;
                 }
             }
@@ -2859,20 +2964,95 @@ class GeneratorController extends Controller
         if ($current !== '') {
             $lines[] = $current;
         }
-        // Jika masih ada sisa kata yang terpotong karena maxLines
         $joined = implode(' ', $lines);
         if (mb_strlen($joined) < mb_strlen($clean) && !empty($lines)) {
             $lastIdx = count($lines) - 1;
-            $remaining = trim(mb_substr($clean, mb_strlen(implode(' ', array_slice($lines, 0, $lastIdx)))));
-            $lines[$lastIdx] = mb_strlen($remaining) > $maxChars + 4
-                ? rtrim(mb_substr($remaining, 0, $maxChars + 1)) . '...'
-                : $remaining;
+            $lines[$lastIdx] = trim(mb_substr($clean, mb_strlen(implode(' ', array_slice($lines, 0, $lastIdx)))));
         }
         return $lines;
     }
 
     /**
-     * Bangun Diagram Flowchart / Kerangka Berpikir SVG Vektor Murni Standar ANSI (100% Bebas GD, Tajam di PDF Dompdf)
+     * Susun tata letak Bagan Kerangka Pikir 2-Pilar Konvergen Standar Skripsi Kampus (Masalah Atas -> [Pilar Kiri Teori/Data | Pilar Kanan Metode/Sistem] -> Evaluasi -> Luaran)
+     *
+     * @return array{w:int, totalH:int, boxes:array<int,array<string,mixed>>, arrows:array<int,array<string,mixed>>}
+     */
+    private function computeTwoPillarFrameworkLayout(array $nodes): array
+    {
+        $w = 560;
+        $centerCx = 280;
+        $fullW = 432;
+        $fullX = 64;
+        $colW = 244;
+        $leftX = 24;
+        $leftCx = 146;
+        $rightX = 292;
+        $rightCx = 414;
+        $gapY = 24;
+        $y = 10;
+
+        $cleanTexts = array_map(
+            fn ($raw) => str_replace(['→', '⇒', '←', '↔'], ['->', '->', '<-', '<->'], $this->formatAcademicMathText((string) $raw)),
+            $nodes
+        );
+        $n = count($cleanTexts);
+        $boxes = [];
+        $arrows = [];
+
+        // Row 1: Top Center Box (Node 0 — Permasalahan / Fenomena)
+        $lines0 = $this->wrapDiagramLines($cleanTexts[0], 54, 10);
+        $h0 = max(38, count($lines0) * 13 + 14);
+        $b0 = ['x' => $fullX, 'y' => $y, 'w' => $fullW, 'h' => $h0, 'cx' => $centerCx, 'cy' => (int) round($y + $h0 / 2), 'lines' => $lines0, 'font' => 9.6, 'lineH' => 12.6];
+        $boxes[] = $b0;
+        $prevBottom = $y + $h0;
+        $y = $prevBottom + $gapY;
+
+        // Row 2: Two Parallel Equal-Height Pillars (Node 1 Left & Node 2 Right)
+        $linesL = $this->wrapDiagramLines($cleanTexts[1], 31, 12);
+        $linesR = $this->wrapDiagramLines($cleanTexts[2], 31, 12);
+        $row2H = max(44, max(count($linesL), count($linesR)) * 12 + 16);
+        $bL = ['x' => $leftX, 'y' => $y, 'w' => $colW, 'h' => $row2H, 'cx' => $leftCx, 'cy' => (int) round($y + $row2H / 2), 'lines' => $linesL, 'font' => 9.1, 'lineH' => 12.0];
+        $bR = ['x' => $rightX, 'y' => $y, 'w' => $colW, 'h' => $row2H, 'cx' => $rightCx, 'cy' => (int) round($y + $row2H / 2), 'lines' => $linesR, 'font' => 9.1, 'lineH' => 12.0];
+        $boxes[] = $bL;
+        $boxes[] = $bR;
+
+        // Fork connector from Row 1 center down to Left & Right Pillars
+        $midForkY = (int) round(($prevBottom + $y) / 2);
+        $arrows[] = ['kind' => 'seg', 'x1' => $centerCx, 'y1' => $prevBottom, 'x2' => $centerCx, 'y2' => $midForkY];
+        $arrows[] = ['kind' => 'seg', 'x1' => $leftCx, 'y1' => $midForkY, 'x2' => $rightCx, 'y2' => $midForkY];
+        $arrows[] = ['kind' => 'arrow_down', 'x' => $leftCx, 'fromY' => $midForkY, 'toY' => $y];
+        $arrows[] = ['kind' => 'arrow_down', 'x' => $rightCx, 'fromY' => $midForkY, 'toY' => $y];
+
+        $row2Bottom = $y + $row2H;
+        $y = $row2Bottom + $gapY;
+
+        // Remaining Center Boxes (Node 3 = Evaluasi/Analisis, Node 4 = Luaran/Hasil, ...)
+        for ($i = 3; $i < $n; $i++) {
+            $linesI = $this->wrapDiagramLines($cleanTexts[$i], 54, 10);
+            $hI = max(38, count($linesI) * 13 + 14);
+            $bI = ['x' => $fullX, 'y' => $y, 'w' => $fullW, 'h' => $hI, 'cx' => $centerCx, 'cy' => (int) round($y + $hI / 2), 'lines' => $linesI, 'font' => 9.6, 'lineH' => 12.6];
+            $boxes[] = $bI;
+
+            if ($i === 3) {
+                // Converging connector from Left & Right Pillars into Node 3 center
+                $midMergeY = (int) round(($row2Bottom + $y) / 2);
+                $arrows[] = ['kind' => 'seg', 'x1' => $leftCx, 'y1' => $row2Bottom, 'x2' => $leftCx, 'y2' => $midMergeY];
+                $arrows[] = ['kind' => 'seg', 'x1' => $rightCx, 'y1' => $row2Bottom, 'x2' => $rightCx, 'y2' => $midMergeY];
+                $arrows[] = ['kind' => 'seg', 'x1' => $leftCx, 'y1' => $midMergeY, 'x2' => $rightCx, 'y2' => $midMergeY];
+                $arrows[] = ['kind' => 'arrow_down', 'x' => $centerCx, 'fromY' => $midMergeY, 'toY' => $y];
+            } else {
+                $arrows[] = ['kind' => 'arrow_down', 'x' => $centerCx, 'fromY' => $prevCenterBottom, 'toY' => $y];
+            }
+            $prevCenterBottom = $y + $hI;
+            $y = $prevCenterBottom + 18;
+        }
+
+        $totalH = ($n > 3 ? ($y - 18) : $row2Bottom) + 12;
+        return ['w' => $w, 'totalH' => $totalH, 'boxes' => $boxes, 'arrows' => $arrows];
+    }
+
+    /**
+     * Bangun Diagram Flowchart Sistem ANSI / Bagan Kerangka Berpikir 2-Pilar Konvergen SVG Vektor Murni (Tajam 100% di PDF Dompdf)
      */
     private function buildFlowchartSvg(array $nodes, bool $isFramework = false, bool $useAnsiSymbols = true): string
     {
@@ -2882,11 +3062,38 @@ class GeneratorController extends Controller
             return '';
         }
 
-        $w = 560;
-        $cx = 265; // Sedikit ke kiri jika ada decision loopback di kanan
-        if ($decisionIdx < 0) {
-            $cx = 280;
+        // Render Bagan Kerangka Pikir 2-Pilar Konvergen Standar Skripsi Kampus apabila isFramework && >= 4 kotak
+        if ($isFramework && $total >= 4) {
+            $fw = $this->computeTwoPillarFrameworkLayout($nodes);
+            $svg = [];
+            $svg[] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{$fw['w']}\" height=\"{$fw['totalH']}\" viewBox=\"0 0 {$fw['w']} {$fw['totalH']}\">";
+            $svg[] = "<rect x=\"0\" y=\"0\" width=\"{$fw['w']}\" height=\"{$fw['totalH']}\" fill=\"#ffffff\"/>";
+            foreach ($fw['boxes'] as $bx) {
+                $svg[] = "<rect x=\"{$bx['x']}\" y=\"{$bx['y']}\" width=\"{$bx['w']}\" height=\"{$bx['h']}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.35\"/>";
+                $startTy = $bx['cy'] - ((count($bx['lines']) - 1) * $bx['lineH'] / 2) + 3.2;
+                foreach ($bx['lines'] as $li => $lt) {
+                    $ty = round($startTy + $li * $bx['lineH'], 1);
+                    $esc = htmlspecialchars($lt, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+                    $svg[] = "<text x=\"{$bx['cx']}\" y=\"{$ty}\" text-anchor=\"middle\" font-family=\"Times-Roman, serif\" font-size=\"{$bx['font']}\" fill=\"#000000\">{$esc}</text>";
+                }
+            }
+            foreach ($fw['arrows'] as $ar) {
+                if ($ar['kind'] === 'seg') {
+                    $svg[] = "<line x1=\"{$ar['x1']}\" y1=\"{$ar['y1']}\" x2=\"{$ar['x2']}\" y2=\"{$ar['y2']}\" stroke=\"#000000\" stroke-width=\"1.25\"/>";
+                } else {
+                    $ax = $ar['x'];
+                    $fy = $ar['fromY'];
+                    $ty = $ar['toY'];
+                    $svg[] = "<line x1=\"{$ax}\" y1=\"{$fy}\" x2=\"{$ax}\" y2=\"" . ($ty - 5) . "\" stroke=\"#000000\" stroke-width=\"1.25\"/>";
+                    $svg[] = "<polygon points=\"" . ($ax - 4) . "," . ($ty - 6) . " " . ($ax + 4) . "," . ($ty - 6) . " {$ax},{$ty}\" fill=\"#000000\"/>";
+                }
+            }
+            $svg[] = "</svg>";
+            return implode('', $svg);
         }
+
+        $w = 560;
+        $cx = $decisionIdx >= 0 ? 265 : 280;
         $gap = $total >= 8 ? 16 : 19;
         $y = 8;
         $layouts = [];
@@ -2896,26 +3103,26 @@ class GeneratorController extends Controller
             $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx, $useAnsiSymbols);
             $maxChars = match ($type) {
                 'terminator' => 24,
-                'decision' => 28,
-                'io' => 44,
+                'decision' => 26,
+                'io' => 42,
                 'subprocess' => 44,
                 'framework', 'academic_box' => 50,
                 default => 46,
             };
-            $lines = $this->wrapDiagramLines($text, $maxChars, 4);
+            $lines = $this->wrapDiagramLines($text, $maxChars, 10);
             $lineCount = count($lines);
 
             if ($type === 'terminator') {
                 $boxW = 160;
                 $boxH = max(28, $lineCount * 12 + 10);
             } elseif ($type === 'decision') {
-                $boxW = 228;
-                $boxH = max(56, $lineCount * 12 + 24);
+                $boxW = 244;
+                $boxH = max(58, $lineCount * 12 + 26);
             } elseif ($type === 'framework' || $type === 'academic_box') {
-                $boxW = $type === 'framework' ? 396 : 368;
+                $boxW = $type === 'framework' ? 404 : 372;
                 $boxH = max(35, $lineCount * 13 + 14);
             } else {
-                $boxW = 320;
+                $boxW = 326;
                 $boxH = max(31, $lineCount * 13 + 12);
             }
 
@@ -2951,31 +3158,30 @@ class GeneratorController extends Controller
             } elseif ($type === 'io') {
                 $skew = 18;
                 $pts = ($x + $skew) . ",{$iy} " . ($x + $bw) . ",{$iy} " . ($x + $bw - $skew) . "," . ($iy + $bh) . " {$x}," . ($iy + $bh);
-                $svgParts[] = "<polygon points=\"{$pts}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.3\"/>";
-            } elseif ($type === 'subprocess') {
-                // Kotak proses tunggal bersih tanpa garis ganda vertikal agar seragam dengan Word & rapi di PDF
-                $svgParts[] = "<rect x=\"{$x}\" y=\"{$iy}\" width=\"{$bw}\" height=\"{$bh}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.3\"/>";
+                $svgParts[] = "<polygon points=\"{$pts}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.35\"/>";
             } elseif ($type === 'decision') {
                 $pts = "{$cx},{$iy} " . ($x + $bw) . ",{$cy} {$cx}," . ($iy + $bh) . " {$x},{$cy}";
                 $svgParts[] = "<polygon points=\"{$pts}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.4\"/>";
 
-                // Cabang Loopback "Tidak" di sisi kanan mengarah ke tahapan sebelumnya
-                $targetIdx = max(1, $idx - 2);
+                // Cabang Loopback "Tidak": arahkan ke node Input (io) terdekat di atasnya (mis. idx - 1 pada Validasi Input?)
+                $targetIdx = max(1, $idx - 1);
+                if ($idx >= 3 && ($layouts[$idx - 1]['type'] ?? '') !== 'io' && ($layouts[$idx - 2]['type'] ?? '') === 'io') {
+                    $targetIdx = $idx - 2;
+                }
                 $targetBox = $layouts[$targetIdx] ?? $layouts[max(0, $idx - 1)];
-                $loopX = min($w - 22, $x + $bw + 66);
+                $loopX = min($w - 20, $x + $bw + 62);
                 $targetRightX = $targetBox['x'] + $targetBox['w'];
                 $targetCy = $targetBox['cy'];
 
-                $svgParts[] = "<line x1=\"" . ($x + $bw) . "\" y1=\"{$cy}\" x2=\"{$loopX}\" y2=\"{$cy}\" stroke=\"#000000\" stroke-width=\"1.2\"/>";
-                $svgParts[] = "<line x1=\"{$loopX}\" y1=\"{$cy}\" x2=\"{$loopX}\" y2=\"{$targetCy}\" stroke=\"#000000\" stroke-width=\"1.2\"/>";
-                $svgParts[] = "<line x1=\"{$loopX}\" y1=\"{$targetCy}\" x2=\"" . ($targetRightX + 6) . "\" y2=\"{$targetCy}\" stroke=\"#000000\" stroke-width=\"1.2\"/>";
+                $svgParts[] = "<line x1=\"" . ($x + $bw) . "\" y1=\"{$cy}\" x2=\"{$loopX}\" y2=\"{$cy}\" stroke=\"#000000\" stroke-width=\"1.25\"/>";
+                $svgParts[] = "<line x1=\"{$loopX}\" y1=\"{$cy}\" x2=\"{$loopX}\" y2=\"{$targetCy}\" stroke=\"#000000\" stroke-width=\"1.25\"/>";
+                $svgParts[] = "<line x1=\"{$loopX}\" y1=\"{$targetCy}\" x2=\"" . ($targetRightX + 6) . "\" y2=\"{$targetCy}\" stroke=\"#000000\" stroke-width=\"1.25\"/>";
                 $svgParts[] = "<polygon points=\"" . ($targetRightX + 7) . "," . ($targetCy - 4) . " " . ($targetRightX + 7) . "," . ($targetCy + 4) . " {$targetRightX},{$targetCy}\" fill=\"#000000\"/>";
                 $svgParts[] = "<text x=\"" . ($x + $bw + 8) . "\" y=\"" . ($cy - 5) . "\" font-family=\"Times-Roman, serif\" font-size=\"9\" font-weight=\"bold\" fill=\"#000000\">Tidak</text>";
             } else {
-                $svgParts[] = "<rect x=\"{$x}\" y=\"{$iy}\" width=\"{$bw}\" height=\"{$bh}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.3\"/>";
+                $svgParts[] = "<rect x=\"{$x}\" y=\"{$iy}\" width=\"{$bw}\" height=\"{$bh}\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.35\"/>";
             }
 
-            // Teks terpusat vertikal dan horizontal di dalam simbol
             $fontSize = ($type === 'decision') ? 8.8 : 9.8;
             $lineH = ($type === 'decision') ? 11.5 : 13;
             $isBold = ($type === 'terminator');
@@ -2989,11 +3195,10 @@ class GeneratorController extends Controller
                 $svgParts[] = "<text x=\"{$cx}\" y=\"{$ty}\" text-anchor=\"middle\" font-family=\"Times-Roman, serif\" font-size=\"{$fontSize}\"{$weightAttr} fill=\"#000000\">{$escaped}</text>";
             }
 
-            // Panah vertikal ke node berikutnya
             if ($idx < $total - 1) {
                 $nextY = $layouts[$idx + 1]['y'];
                 $fromY = $iy + $bh;
-                $svgParts[] = "<line x1=\"{$cx}\" y1=\"{$fromY}\" x2=\"{$cx}\" y2=\"" . ($nextY - 5) . "\" stroke=\"#000000\" stroke-width=\"1.2\"/>";
+                $svgParts[] = "<line x1=\"{$cx}\" y1=\"{$fromY}\" x2=\"{$cx}\" y2=\"" . ($nextY - 5) . "\" stroke=\"#000000\" stroke-width=\"1.25\"/>";
                 $svgParts[] = "<polygon points=\"" . ($cx - 4) . "," . ($nextY - 6) . " " . ($cx + 4) . "," . ($nextY - 6) . " {$cx},{$nextY}\" fill=\"#000000\"/>";
                 if ($type === 'decision') {
                     $svgParts[] = "<text x=\"" . ($cx + 8) . "\" y=\"" . round(($fromY + $nextY) / 2 + 3) . "\" font-family=\"Times-Roman, serif\" font-size=\"9\" font-weight=\"bold\" fill=\"#000000\">Ya</text>";
@@ -3110,7 +3315,10 @@ class GeneratorController extends Controller
             } elseif ($type === 'decision') {
                 $shapes[] = "<v:shape id=\"{$idAttr}\" coordsize=\"1000,1000\" path=\"m 500,0 l 1000,500 l 500,1000 l 0,500 x e\" style=\"position:absolute;left:{$x};top:{$iy};width:{$bw};height:{$bh};v-text-anchor:middle\" fillcolor=\"#ffffff\" strokecolor=\"#000000\" strokeweight=\"1.3pt\">{$vmlStroke}" . $makeTextBox($lines, false, 17, '148,160,852,840') . "</v:shape>";
 
-                $targetIdx = max(1, $idx - 2);
+                $targetIdx = max(1, $idx - 1);
+                if ($idx >= 3 && ($layouts[$idx - 1]['type'] ?? '') !== 'io' && ($layouts[$idx - 2]['type'] ?? '') === 'io') {
+                    $targetIdx = $idx - 2;
+                }
                 $targetBox = $layouts[$targetIdx] ?? $layouts[max(0, $idx - 1)];
                 $rightX = $x + $bw;
                 $loopX = min($w - 14, $rightX + 44);
@@ -3297,30 +3505,126 @@ class GeneratorController extends Controller
             return null;
         }
 
-        // Supersampling 4x (TANPA imageantialias yang di PHP GD merusak ketebalan garis miring jadi 1px!) lalu downsample 4x -> 2x
         $S = 4;
         $baseW = 560;
+        $isDejaVu = str_contains(strtolower(basename($fontRegular)), 'dejavu');
+        $fontScaleAdj = $isDejaVu ? 0.86 : 1.0;
+
+        // Render Bagan Kerangka Pikir 2-Pilar Konvergen Standar Skripsi Kampus di Word .docx (1:1 dengan PDF & Preview!)
+        if ($isFramework && $total >= 4) {
+            $fw = $this->computeTwoPillarFrameworkLayout($nodes);
+            $w = $fw['w'] * $S;
+            $totalH = $fw['totalH'] * $S;
+            $im = @imagecreatetruecolor($w, $totalH);
+            if (!$im) {
+                return null;
+            }
+            imagealphablending($im, true);
+            $white = imagecolorallocate($im, 255, 255, 255);
+            $black = imagecolorallocate($im, 0, 0, 0);
+            imagefilledrectangle($im, 0, 0, $w, $totalH, $white);
+
+            $drawSeg = function (float $x1, float $y1, float $x2, float $y2, float $th) use ($im, $black): void {
+                $dx = $x2 - $x1;
+                $dy = $y2 - $y1;
+                $len = hypot($dx, $dy);
+                $r = max(1, (int) round($th));
+                if ($len < 0.5) {
+                    imagefilledellipse($im, (int) round($x1), (int) round($y1), $r, $r, $black);
+                    return;
+                }
+                $hw = $th / 2.0;
+                $nx = (-$dy / $len) * $hw;
+                $ny = ($dx / $len) * $hw;
+                imagefilledpolygon($im, [
+                    (int) round($x1 + $nx), (int) round($y1 + $ny),
+                    (int) round($x2 + $nx), (int) round($y2 + $ny),
+                    (int) round($x2 - $nx), (int) round($y2 - $ny),
+                    (int) round($x1 - $nx), (int) round($y1 - $ny),
+                ], $black);
+                imagefilledellipse($im, (int) round($x1), (int) round($y1), $r, $r, $black);
+                imagefilledellipse($im, (int) round($x2), (int) round($y2), $r, $r, $black);
+            };
+
+            $strokeB = 1.4 * $S;
+            $strokeA = 1.25 * $S;
+            foreach ($fw['boxes'] as $bx) {
+                $x = $bx['x'] * $S;
+                $by = $bx['y'] * $S;
+                $bw = $bx['w'] * $S;
+                $bh = $bx['h'] * $S;
+                imagefilledrectangle($im, $x, $by, $x + $bw, $by + $bh, $white);
+                $drawSeg($x, $by, $x + $bw, $by, $strokeB);
+                $drawSeg($x + $bw, $by, $x + $bw, $by + $bh, $strokeB);
+                $drawSeg($x + $bw, $by + $bh, $x, $by + $bh, $strokeB);
+                $drawSeg($x, $by + $bh, $x, $by, $strokeB);
+
+                $fPt = $bx['font'] * $S * 0.75 * $fontScaleAdj;
+                $lStep = $bx['lineH'] * $S;
+                $bcx = $bx['cx'] * $S;
+                $bcy = $bx['cy'] * $S;
+                $startTy = $bcy - ((count($bx['lines']) - 1) * $lStep / 2.0) + (3.3 * $S);
+                foreach ($bx['lines'] as $li => $lt) {
+                    $bb = imagettfbbox($fPt, 0, $fontRegular, $lt);
+                    $tw = $bb ? abs($bb[2] - $bb[0]) : 0;
+                    $tx = (int) round($bcx - ($tw / 2.0) - ($bb ? $bb[0] : 0));
+                    $ty = (int) round($startTy + $li * $lStep);
+                    imagettftext($im, $fPt, 0, $tx, $ty, $black, $fontRegular, $lt);
+                }
+            }
+            foreach ($fw['arrows'] as $ar) {
+                if ($ar['kind'] === 'seg') {
+                    $drawSeg($ar['x1'] * $S, $ar['y1'] * $S, $ar['x2'] * $S, $ar['y2'] * $S, $strokeA);
+                } else {
+                    $ax = $ar['x'] * $S;
+                    $fy = $ar['fromY'] * $S;
+                    $ty = $ar['toY'] * $S;
+                    $drawSeg($ax, $fy, $ax, $ty - 5 * $S, $strokeA);
+                    imagefilledpolygon($im, [
+                        $ax - 4 * $S, $ty - 6 * $S,
+                        $ax + 4 * $S, $ty - 6 * $S,
+                        $ax, $ty,
+                    ], $black);
+                }
+            }
+
+            $outW = (int) round($baseW * 2.5);
+            $outH = max(1, (int) round($fw['totalH'] * 2.5));
+            $dst = @imagecreatetruecolor($outW, $outH);
+            $tmpPath = tempnam(sys_get_temp_dir(), 'fc_word_') . '.png';
+            if ($dst) {
+                $dw = imagecolorallocate($dst, 255, 255, 255);
+                imagefilledrectangle($dst, 0, 0, $outW, $outH, $dw);
+                imagecopyresampled($dst, $im, 0, 0, 0, 0, $outW, $outH, $w, $totalH);
+                imagepng($dst, $tmpPath, 6);
+                imagedestroy($dst);
+            } else {
+                imagepng($im, $tmpPath, 6);
+            }
+            imagedestroy($im);
+            $dispW = 360.0;
+            $dispH = round($fw['totalH'] * ($dispW / $baseW), 1);
+            return ['path' => $tmpPath, 'width' => (int) round($dispW), 'height' => (int) round($dispH)];
+        }
+
         $w = $baseW * $S;
         $cx = (($decisionIdx >= 0) ? 265 : 280) * $S;
         $gap = ($total >= 8 ? 16 : 19) * $S;
         $y = 10 * $S;
         $layouts = [];
 
-        $isDejaVu = str_contains(strtolower(basename($fontRegular)), 'dejavu');
-        $fontScaleAdj = $isDejaVu ? 0.86 : 1.0;
-
         foreach ($nodes as $idx => $rawNode) {
             $text = str_replace(['→', '⇒', '←', '↔'], ['->', '->', '<-', '<->'], $this->formatAcademicMathText($rawNode));
             $type = $this->classifyFlowchartNode($text, $idx, $total, $isFramework, $decisionIdx, $useAnsiSymbols);
             $maxChars = match ($type) {
                 'terminator' => 24,
-                'decision' => 28,
-                'io' => 44,
+                'decision' => 26,
+                'io' => 42,
                 'subprocess' => 44,
                 'framework', 'academic_box' => 50,
                 default => 46,
             };
-            $lines = $this->wrapDiagramLines($text, $maxChars, 4);
+            $lines = $this->wrapDiagramLines($text, $maxChars, 10);
             if ($type === 'terminator') {
                 $lines = array_map('mb_strtoupper', $lines);
             }
@@ -3460,7 +3764,10 @@ class GeneratorController extends Controller
                     [$x, $cy],
                 ], $strokeBox);
 
-                $targetIdx = max(1, $idx - 2);
+                $targetIdx = max(1, $idx - 1);
+                if ($idx >= 3 && ($layouts[$idx - 1]['type'] ?? '') !== 'io' && ($layouts[$idx - 2]['type'] ?? '') === 'io') {
+                    $targetIdx = $idx - 2;
+                }
                 $targetBox = $layouts[$targetIdx] ?? $layouts[max(0, $idx - 1)];
                 $rightX = $x + $bw;
                 $loopX = min($w - 22 * $S, $rightX + 66 * $S);
@@ -5154,6 +5461,14 @@ Pertanyaan Mahasiswa:
 
         $styleGuideMaster = $this->buildCitationStyleGuide((string) $gayaSitasi);
         $inTextExampleMaster = $styleGuideMaster['in_text_example'];
+        $asalLowMaster = strtolower(trim((string) $asalRef));
+        $isIndoOnlyMaster = (str_contains($asalLowMaster, 'indonesia') || str_contains($asalLowMaster, 'nasional')) && !str_contains($asalLowMaster, 'internasional') && !str_contains($asalLowMaster, 'semua');
+        $isIntOnlyMaster = (str_contains($asalLowMaster, 'internasional') || str_contains($asalLowMaster, 'global')) && !str_contains($asalLowMaster, 'indonesia') && !str_contains($asalLowMaster, 'semua');
+        $asalStrictPrompt = $isIndoOnlyMaster
+            ? "ASAL REFERENSI TERKUNCI KHUSUS INDONESIA (NASIONAL): Mahasiswa memilih asal referensi **INDONESIA SAJA**! SELURUH (100%) sitasi di Bab I–V & Daftar Pustaka WAJIB berasal dari penulis/peneliti Indonesia pada jurnal Nasional berbahasa Indonesia (SINTA / Garuda / Kemdikbud) atau laporan resmi lembaga nasional Indonesia (BPS, Kemenkes, BPOM, OJK, Kemendikbudristek, Kominfo, APJII). **DILARANG KERAS** mengutip penulis, buku teks, atau jurnal asing/berbahasa Inggris (seperti Creswell, Manning, Jurafsky, Pressman, Sommerville, Hair, We Are Social, dll.)!"
+            : ($isIntOnlyMaster
+                ? "ASAL REFERENSI TERKUNCI KHUSUS INTERNASIONAL: Mahasiswa memilih asal referensi **INTERNASIONAL SAJA**! SELURUH sitasi di Bab I–V & Daftar Pustaka WAJIB berasal dari jurnal ilmiah Internasional bereputasi berbahasa Inggris (Scopus / IEEE / Elsevier / Springer / ACM / PubMed)!"
+                : "ASAL REFERENSI KOMBINASI INDONESIA + INTERNASIONAL: Kombinasikan secara proporsional jurnal ilmiah Nasional Indonesia (SINTA/Garuda) dan jurnal ilmiah Internasional bereputasi (Scopus/IEEE/Elsevier/Springer/PubMed).");
 
         $effectiveMetodeMaster = self::normalizeAccidentalMethodMismatch(
             (string) ($project->prodi ?? ''),
@@ -5179,17 +5494,18 @@ ATURAN PENULISAN AKADEMIK (STANDAR SKRIPSI S1 NASIONAL MANTAR RISET / SKRIPSITA)
 3. Kedalaman Materi & Ritme Paragraf Proporsional (STANDAR SKRIPSI S1 NASIONAL):
    - Tuliskan setiap bab secara MENDALAM, KOMPREHENSIF, dan EKSTENSIF (target minimal 1500 - 2500+ kata per bab). DILARANG membuat naskah yang singkat, dangkal, atau sekadar poin-poin ringkas.
    - WAJIB JAGA PROPORSIONALITAS PARAGRAF: Setiap paragraf idealnya berisi **5–7 kalimat padat (±80–115 kata atau ±7–10 baris di halaman A4 Word)** agar dalam 1 halaman A4 muat sekitar **2,5–3 paragraf yang rapi dan enak dibaca**. DILARANG KERAS menulis 1 paragraf raksasa bertele-tele (14–20 baris) yang membuat 1 halaman hanya berisi 1–2 paragraf! Pecah gagasan berbeda ke paragraf baru yang kohesif.
-4. Sitasi & Bebas Mendeley (ANTI-HALUSINASI & WAJIB PATUH GAYA {$styleGuideMaster['label']}):
+4. Sitasi & Bebas Mendeley (WAJIB PATUH 100% PENGATURAN FORM PROYEK: GAYA {$styleGuideMaster['label']} | TAHUN {$tahunMin}–2026 | ASAL: {$asalRef}):
    - WAJIB menyertakan sitasi dalam teks KHUSUS gaya {$gayaSitasi} ({$inTextExampleMaster}).
    - KETENTUAN GAYA {$styleGuideMaster['label']}: {$styleGuideMaster['in_text_rule']}
    - ATURAN DAFTAR PUSTAKA {$styleGuideMaster['label']}: {$styleGuideMaster['bib_rule']}
    - CONTOH DAFTAR PUSTAKA {$styleGuideMaster['label']}: {$styleGuideMaster['bib_example']}
-   - TAHUN TERBIT REFERENSI WAJIB MINIMAL TAHUN {$tahunMin} DAN MAKSIMAL TAHUN 2026.
-   - DILARANG KERAS MENGARANG ATAU MEMBUAT SUMBER/PENULIS/JURNAL FIKTIF! Setiap nama peneliti, tahun, judul publikasi, dan nama jurnal ilmiah yang dikutip WAJIB berasal dari literatur ilmiah asli yang benar-benar terbit di jurnal nasional (SINTA/Garuda/Kemdikbud) atau internasional (Scopus/IEEE/Elsevier/Springer/OpenAlex) atau laporan otoritas data resmi (BPS, Kemendikbudristek, APJII, We Are Social / DataReportal). DILARANG menulis contoh nama fiktif seperti 'Pratama dan Pamungkas' atau 'Nahdhudin'!
-   - Di Bab I (Latar Belakang & Keaslian Penelitian): WAJIB menyitir minimal 6–8 referensi ilmiah unik dari 'BANK REFERENSI JURNAL ILMIAH TERVERIFIKASI' di atas dan data resmi institusi (WHO/Kemenkes/BPS/OJK/Kemendikbudristek/APJII), termasuk menyitir 3–4 studi terdahulu di sub-bab Keaslian Penelitian dengan tahun dalam kurung. DILARANG hanya mengutip 2–3 referensi!
-   - Di Bab II (Tinjauan Pustaka & Penelitian Terdahulu): **SETIAP sub-bab / anak sub-bab teori (`2.1.1`, `2.1.2`, `2.1.3`, `2.1.4`, dst.) WAJIB memuat minimal 2–3 sitasi ilmiah di dalam teksnya** (mengombinasikan jurnal terverifikasi tahun {$tahunMin}–2026 dari Bank Referensi di atas beserta buku/paper teori kanonik induk yang nyata sesuai bidang — seperti Manning, Raghavan, & Schütze; Jurafsky & Martin; Han, Pei, & Tong; Pressman & Maxim; Sommerville; Sugiyono; Creswell & Creswell; Ghozali; Hair et al.; Notoatmodjo; Dahlan; Miles, Huberman, & Saldana; atau Marzuki). **DILARANG KERAS ada satu pun sub-bab `2.1.x` yang polos tanpa sitasi!** Selain itu, sub-bab Penelitian Terdahulu & Tabel 2.1 WAJIB memuat **minimal 5–6 jurnal terdahulu berbeda** (tahun {$tahunMin}–2026) sehingga Bab II memiliki minimal 12–16 referensi unik!
-   - Di Bab III (Metodologi Penelitian): **SETIAP sub-bab metodologi** (Desain Penelitian, Teknik Sampling/Dataset, Instrumen/Pra-pemrosesan, Pembobotan Fitur/Uji Validitas, Algoritma/Teknik Analisis Data, dan Evaluasi/Pengujian) **WAJIB memuat minimal 1–2 sitasi metodologis nyata** (total minimal **6–8 referensi di Bab III**). DILARANG menulis sub-bab metodologi atau rumus tanpa sitasi sumbernya!
-   - Di Bab IV (Pembahasan): WAJIB membandingkan dan mengonfrontasikan hasil penelitian secara eksplisit dengan **minimal 6–8 sitasi** dari jurnal penelitian terdahulu & teori Bab II, sehingga Proposal (Bab I–III) memiliki minimal 18–25 referensi dan Skripsi Lengkap (Bab I–V) memiliki minimal 22–32 referensi di Daftar Pustaka!
+   - **ATURAN MUTLAK TAHUN TERBIT ({$tahunMin}–2026)**: SELURUH (100%) sitasi di Bab I, Bab II (TERMASUK seluruh sub-bab `2.1.x` Landasan Teori!), Bab III (Metodologi!), dan Bab IV WAJIB memiliki tahun terbit **minimal {$tahunMin} dan maksimal 2026**! **DILARANG KERAS** mengutip buku lama atau jurnal terbitan di bawah tahun {$tahunMin} (mis. tahun 2008, 2014, 2016, 2018, 2020, dst.)! Untuk mengutip definisi teori dasar maupun rumus metodologi/algoritma, WAJIB merujuk artikel jurnal ilmiah terbaru tahun **{$tahunMin}–2026** (prioritaskan dari 'BANK REFERENSI JURNAL ILMIAH TERVERIFIKASI' di atas!).
+   - **ATURAN MUTLAK ASAL REFERENSI ({$asalRef})**: {$asalStrictPrompt}
+   - DILARANG KERAS MENGARANG SUMBER FIKTIF! Utamakan menyitir referensi ber-DOI dari 'BANK REFERENSI JURNAL ILMIAH TERVERIFIKASI' di atas agar 100% sinkron dengan Daftar Pustaka.
+   - Di Bab I (Latar Belakang & Keaslian Penelitian): WAJIB menyitir minimal 6–8 referensi ilmiah unik tahun {$tahunMin}–2026 sesuai asal '{$asalRef}'.
+   - Di Bab II (Tinjauan Pustaka & Penelitian Terdahulu): **SETIAP sub-bab / anak sub-bab teori (`2.1.1`, `2.1.2`, `2.1.3`, `2.1.4`, dst.) WAJIB memuat minimal 2–3 sitasi jurnal ilmiah tahun {$tahunMin}–2026 sesuai asal '{$asalRef}'** (DILARANG ada sub-bab `2.1.x` tanpa sitasi, dan DILARANG mengutip buku di bawah tahun {$tahunMin}!). Sub-bab Penelitian Terdahulu & Tabel 2.1 WAJIB memuat minimal 5–6 jurnal terdahulu berbeda (tahun {$tahunMin}–2026).
+   - Di Bab III (Metodologi Penelitian): **SETIAP sub-bab metodologi** WAJIB memuat minimal 1–2 sitasi jurnal metodologis tahun {$tahunMin}–2026 sesuai asal '{$asalRef}' (total minimal 6–8 referensi di Bab III; DILARANG mengutip buku lama di bawah tahun {$tahunMin}!).
+   - Di Bab IV (Pembahasan): WAJIB membandingkan hasil penelitian dengan minimal 6–8 sitasi jurnal tahun {$tahunMin}–2026 dari Bab II.
 5. Standar Rumus & Notasi Statistik (DILARANG KODE LATEX MENTAH):
    - DILARANG KERAS menghasilkan sintaks LaTeX mentah seperti \\frac{}{}, \\hat{}, {,}, \\approx, atau tanda dollar \$ ... \$.
    - Tuliskan rumus dalam teks akademik bersih dengan notasi simbolik (lalu isi angka perhitungan orisinal sesuai topik/data proyek saat ini):
@@ -5625,19 +5941,18 @@ WAJIB MEMUAT SELURUH SUB-BAB BERURUTAN:
 Tabel 2.1 Sintesis Penelitian Terdahulu
 | No | Peneliti & Tahun | Judul Penelitian | Metode / Algoritma | Hasil / Akurasi | Persamaan, Perbedaan & Celah Penelitian |
 Diakhiri 2 paragraf sintesis posisi riset dan kebaruan/novelty penelitian ini).
-2.3 Kerangka Pemikiran (Uraikan alur logika pemecahan masalah komputasi dari fenomena gap di lapangan, landasan teori, prapemrosesan data, pemodelan algoritma, hingga evaluasi kinerja.
-Lalu WAJIB sajikan DIAGRAM KERANGKA PEMIKIRAN dalam blok kode vertikal:
+2.3 Kerangka Pemikiran (Uraikan alur logika pemecahan masalah komputasi secara mendalam, lalu WAJIB sajikan BAGAN KERANGKA PEMIKIRAN 5 KOTAK RINGKAS [maksimal 10–16 kata padat per kotak agar proporsional di Bagan 2-Pilar Konvergen: Kotak 1 Masalah di atas -> Kotak 2 Pilar Kiri Data/Teori & Kotak 3 Pilar Kanan Metode/Sistem -> menyatu ke Kotak 4 Evaluasi -> Kotak 5 Luaran]:
 Gambar 2.1 Bagan Kerangka Pemikiran Penelitian
 ```
-[Permasalahan Empiris pada '{$project->judul}']
+[Permasalahan: Ringkasan padat masalah utama objek '{$project->judul}']
 ↓
-[Landasan Teori: Konsep Algoritma & Teori Pengolahan Data]
+[Data & Landasan Teori: Sumber data, pra-pemrosesan, dan konsep fitur]
 ↓
-[Pendekatan Komputasi: Prapemrosesan, Ekstraksi Fitur & Pemodelan]
+[Metode & Sistem: Pemodelan algoritma utama dan integrasi modul aplikasi]
 ↓
-[Evaluasi & Pengujian: Confusion Matrix (Akurasi, Presisi, Recall, F1)]
+[Evaluasi & Pengujian: Confusion Matrix (Akurasi, Presisi, Recall, F1) & Black-Box]
 ↓
-[Hasil yang Diharapkan: Model Teruji dengan Performa Optimal]
+[Luaran Penelitian: Sistem/model klasifikasi teruji yang akurat dan siap pakai]
 ```
 ).
 2.4 Batasan Kinerja / Hipotesis Penelitian (Kemukakan ekspektasi performa model atau hipotesis penelitian secara tegas).",
@@ -5913,7 +6228,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN TINDAKAN KELAS / PTK) secara men
 3.1 Jenis dan Desain Penelitian Tindakan Kelas (Model Kemmis & McTaggart: Perencanaan, Pelaksanaan Tindakan, Observasi, dan Refleksi dalam Siklus I & Siklus II).
 3.2 Subjek, Tempat, dan Waktu Penelitian (Karakteristik siswa, kelas, sekolah, dan jadwal siklus).
 3.3 Prosedur Pelaksanaan Tindakan (Uraikan rinci tahapan Pra-Siklus, Siklus I, dan Siklus II beserta alur diagram):
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Tindakan Kelas
+Gambar 3.1 Bagan Alur Prosedur Penelitian Tindakan Kelas
 ```
 [Mulai]
 ↓
@@ -5939,14 +6254,14 @@ Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Tindakan Kelas
 
             $isMixedMethod => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN MIXED METHOD) secara mendalam (MINIMAL 1800 - 2500 KATA).
-3.1 Jenis dan Desain Penelitian Mixed Method (Jelaskan desain Sequential Explanatory / Exploratory / Convergent Parallel menurut Creswell & Creswell).
+3.1 Jenis dan Desain Penelitian Mixed Method (Jelaskan desain Sequential Explanatory / Exploratory / Convergent Parallel beserta rujukan jurnal metodologi tahun {$tahunMin}-2026).
 3.2 Lokasi, Objek, dan Waktu Penelitian.
 3.3 Populasi, Sampel Kuantitatif, dan Informan Kualitatif (Rumus Slovin untuk sampel survei + Purposive Sampling untuk informan wawancara mendalam).
 3.4 Variabel Penelitian, Definisi Operasional, dan Fokus Kajian Kualitatif (WAJIB sajikan Tabel 3.1 Matriks Integrasi Variabel Kuantitatif & Fokus Kualitatif).
 3.5 Teknik Pengumpulan Data & Uji Kualitas Data (Tahap Kuantitatif: kuesioner, validitas & reliabilitas; Tahap Kualitatif: wawancara semi-terstruktur, observasi, triangulasi sumber & teknik).
 3.6 Teknik Analisis Data Campuran (Analisis statistik regresi/uji hipotesis dilanjutkan reduksi data, penyajian, dan integrasi temuan kuantitatif-kualitatif).
 3.7 Prosedur Penelitian Mixed Method:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Mixed Method
+Gambar 3.1 Bagan Alur Prosedur Penelitian Mixed Method
 ```
 [Mulai]
 ↓
@@ -5975,7 +6290,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KUANTITATIF DATA SEKUNDER) secar
 3.4 Definisi Operasional dan Pengukuran Variabel (WAJIB sajikan Tabel 3.2 Operasionalisasi Variabel & Rumus Pengukuran Rasio/Indikator).
 3.5 Teknik Analisis Data (Statistik Deskriptif, Uji Pemilihan Model Regresi Data Panel [Uji Chow, Uji Hausman, Uji Lagrange Multiplier] atau Uji Asumsi Klasik [Normalitas, Multikolinearitas, Heteroskedastisitas, Autokorelasi], serta Uji Hipotesis [Uji t, Uji F, R²] dalam notasi Unicode bersih).
 3.6 Prosedur Penelitian Data Sekunder:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Data Sekunder
+Gambar 3.1 Bagan Alur Prosedur Penelitian Data Sekunder
 ```
 [Mulai]
 ↓
@@ -5999,22 +6314,21 @@ Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Data Sekunder
             $isRnD => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENGEMBANGAN SISTEM / R&D) secara mendalam (MINIMAL 1800 - 2400 KATA).
 Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
-3.1 Model Pengembangan Sistem (SDLC Waterfall / Agile / Prototyping / ADDIE / Borg & Gall) disertai Diagram Alur:
-Gambar 3.1 Diagram Alur (Flowchart) Pengembangan Sistem
+3.1 Tahapan Metode Pengembangan Sistem & Flowchart Alur Kerja Sistem:
+Uraikan tahapan metode pengembangan perangkat lunak (SDLC Waterfall / Prototype / Agile) dalam narasi terstruktur, kemudian WAJIB sajikan **FLOWCHART ALUR KERJA SISTEM** (menggambarkan bagaimana sistem/aplikasi bekerja memproses input pengguna hingga output di layar — DILARANG memasukkan tahapan administratif penulisan skripsi seperti 'Studi Literatur' atau 'Penyusunan Laporan' ke dalam Flowchart Sistem!):
+Gambar 3.1 Flowchart Alur Kerja Sistem pada '{$project->judul}'
 ```
 [Mulai]
 ↓
-[Pengumpulan Data Kebutuhan (Wawancara & Observasi)]
+[Input Data / Permintaan Layanan oleh Pengguna pada Antarmuka Sistem]
 ↓
-[Analisis Kebutuhan Fungsional & Non-Fungsional]
+[Validasi Kelengkapan dan Format Masukan Valid?]
 ↓
-[Perancangan Sistem (Arsitektur, UML, ERD, UI/UX)]
+[Pemrosesan Logika Bisnis Sistem & Pengolahan Basis Data]
 ↓
-[Implementasi Kode Program & Basis Data]
+[Eksekusi Modul Utama Sesuai Fungsi '{$project->judul}']
 ↓
-[Evaluasi & Pengujian Sistem (Black-Box & SUS/UAT)]
-↓
-[Penyusunan Dokumentasi & Laporan Akhir]
+[Output Tampilan Hasil Pemrosesan & Laporan Sistem pada Antarmuka]
 ↓
 [Selesai]
 ```
@@ -6069,7 +6383,7 @@ Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '
 3.4 Sumber Data dan Teknik Pemilihan Informan (Data Primer dari informan kunci/utama & Data Sekunder dari dokumen/arsip; teknik Purposive Sampling / Snowball Sampling).
 3.5 Teknik Pengumpulan Data (Observasi Partisipatif, Wawancara Mendalam [In-Depth Interview], Studi Dokumentasi).
 3.6 Teknik Pemeriksaan Keabsahan Data (Triangulasi Sumber, Triangulasi Teknik, Triangulasi Waktu, dan Ketekunan Pengamatan).
-3.7 Teknik Analisis Data (Model Interaktif Miles, Huberman & Saldana: Pengumpulan Data, Kondensasi Data, Penyajian Data, dan Penarikan Kesimpulan/Verifikasi) beserta Bagan Alur:
+3.7 Teknik Analisis Data Kualitatif Interaktif (Pengumpulan Data, Kondensasi/Reduksi Data, Penyajian Data, dan Penarikan Kesimpulan/Verifikasi dengan rujukan tahun {$tahunMin}-2026) beserta Bagan Alur:
 Gambar 3.1 Bagan Alur Prosedur Penelitian Kualitatif
 ```
 [Tahap Pra-Lapangan, Perizinan & Penentuan Informan Kunci]
@@ -6114,7 +6428,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KETEKNIKAN — {$project->prodi}
 3.4 Variabel dan Parameter Pengujian (Variabel Bebas, Variabel Terikat, Variabel Kontrol serta standar ambang batas acuan SNI/ASTM/PUIL/IEEE).
 3.5 Prosedur Pengujian & Analisis Data Teknis (Langkah pembuatan benda uji/model, metode pengujian, rumus perhitungan teknis dalam Unicode bersih, serta evaluasi komparatif terhadap standar).
 3.6 Alur Prosedur Penelitian Teknis:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Teknis
+Gambar 3.1 Bagan Alur Prosedur Penelitian Teknis
 ```
 [Mulai]
 ↓
@@ -6143,56 +6457,54 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN SISTEM PENDUKUNG KEPUTUSAN) seca
 
             $isItVision => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN COMPUTER VISION & DEEP LEARNING) secara mendalam (MINIMAL 1800 - 2500 KATA).
-3.1 Desain Penelitian & Alur Sistem (WAJIB sajikan Gambar 3.1 Diagram Alur (Flowchart) Klasifikasi/Deteksi Citra standar ANSI dari [Mulai] -> [Akuisisi Dataset Citra '{$project->judul}'] -> [Pra-Pemrosesan Citra (Resize, Normalisasi Piksel & Augmentasi)] -> [Pembagian Dataset Train, Validation & Test] -> [Pelatihan Arsitektur Model CNN / YOLO] -> [Evaluasi Kinerja Model pada Data Uji] -> [Penyusunan Laporan Hasil] -> [Selesai]).
-3.2 Sumber dan Komposisi Dataset Citra (Jumlah citra per kelas, resolusi, kondisi pencahayaan/akuisisi; sajikan Tabel 3.1 Distribusi Dataset Citra).
+3.1 Desain Penelitian & Flowchart Alur Kerja Sistem (Uraikan tahapan penelitian dalam narasi, lalu WAJIB sajikan **Gambar 3.1 Flowchart Alur Kerja Sistem Klasifikasi/Deteksi Citra** standar ANSI yang menggambarkan alur sistem memproses citra dari [Mulai] -> [Input Citra Digital oleh Pengguna] -> [Format & Resolusi Citra Valid?] -> [Pra-Pemrosesan Citra (Resize & Normalisasi Piksel)] -> [Ekstraksi Fitur Konvolusi & Inferensi Model CNN / YOLO] -> [Output Label Kelas, Skor Kepercayaan & Visualisasi Hasil] -> [Selesai] — DILARANG memasukkan 'Penyusunan Laporan' ke dalam Flowchart Sistem!).
+3.2 Sumber Data dan Spesifikasi Kelas Citra (Sajikan Tabel 3.1 Spesifikasi Kelas dan Kriteria Akuisisi Citra; simpan tabel angka hasil distribusi akhir untuk Bab IV agar tidak duplikat!).
 3.3 Pra-Pemrosesan dan Augmentasi Citra (Resize dimensi input, normalisasi nilai piksel [0,1], rotasi/flip/zoom pada data latih).
-3.4 Arsitektur Model dan Konfigurasi Hyperparameter (Lapisan konvolusi/backbone, fungsi aktivasi, optimizer Adam/SGD, learning rate, batch size, epoch; sajikan Tabel 3.2 Skenario Hyperparameter).
-3.5 Metrik Evaluasi Kinerja (Tabel Confusion Matrix, rumus Akurasi, Presisi, Recall, F1-Score / mAP dalam Unicode bersih).",
+3.4 Arsitektur Model dan Konfigurasi Hyperparameter (Lapisan konvolusi/backbone, fungsi aktivasi, optimizer Adam/SGD, learning rate, batch size, epoch; sajikan Tabel 3.2 Konfigurasi Hyperparameter).
+3.5 Metrik Evaluasi Kinerja (Tabel Struktur Confusion Matrix, rumus Akurasi, Presisi, Recall, F1-Score / mAP dalam Unicode bersih).",
 
             $isItTabular => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN DATA MINING & MACHINE LEARNING TABULAR) secara mendalam (MINIMAL 1800 - 2500 KATA).
-3.1 Desain Penelitian & Alur Komputasi (WAJIB sajikan Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Data Mining standar ANSI dari [Mulai] -> [Akuisisi Dataset Tabular '{$project->judul}'] -> [Data Preprocessing (Cleaning, Imputasi, Encoding & Scaling)] -> [Seleksi Fitur & Pembagian Data Train-Test] -> [Pelatihan Model Algoritma] -> [Evaluasi Metrik Kinerja Model] -> [Penyusunan Laporan Hasil] -> [Selesai]).
-3.2 Sumber Dataset dan Deskripsi Atribut/Fitur (WAJIB sajikan Tabel 3.1 Daftar Atribut/Fitur Dataset: Nama Fitur, Tipe Data, Deskripsi, Peran Fitur/Target).
+3.1 Desain Penelitian & Flowchart Alur Kerja Sistem Komputasi (Uraikan tahapan penelitian dalam narasi, lalu WAJIB sajikan **Gambar 3.1 Flowchart Alur Kerja Sistem Komputasi** standar ANSI dari [Mulai] -> [Input Data Atribut / Berkas Dataset Tabular] -> [Validasi Kelengkapan Atribut & Tipe Data Valid?] -> [Pra-Pemrosesan Data (Imputasi, Encoding & Normalisasi)] -> [ Komputasi Algoritma & Inferensi Model] -> [Output Hasil Prediksi/Klasifikasi & Visualisasi Metrik] -> [Selesai] — DILARANG memasukkan 'Penyusunan Laporan' ke dalam Flowchart Sistem!).
+3.2 Sumber Dataset dan Definisi Atribut/Fitur (WAJIB sajikan Tabel 3.1 Definisi Operasional Atribut/Fitur Dataset: Nama Fitur, Tipe Data, Deskripsi, Peran Fitur/Target).
 3.3 Tahapan Pra-Pemrosesan Data Tabular (Penanganan missing value, deteksi outlier, encoding kategorikal, dan normalisasi Min-Max / Z-Score).
 3.4 Pemodelan Algoritma dan Skema Validasi (Rumus matematis algoritma dalam Unicode bersih serta skema Train-Test Split / K-Fold Cross Validation).
 3.5 Metrik Evaluasi Kinerja Model (Rumus evaluasi yang tepat sesuai tugas klasifikasi/regresi/clustering).",
 
             $isInformatika => "
-TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN KOMPUTASI / INFORMATIKA) secara mendalam (MINIMAL 1800 - 2500 KATA).
+TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN & PERANCANGAN SISTEM INFORMATIKA / KOMPUTER) secara mendalam (MINIMAL 1800 - 2500 KATA).
 WAJIB MEMUAT SUB-BAB TEKNIS LENGKAP:
-3.1 Desain Penelitian & Alur Sistem (Flowchart)
-Uraikan desain penelitian secara sistematis dan WAJIB sajikan BAGAN ALUR (FLOWCHART SISTEM) dalam blok kode vertikal standar ANSI:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian
+3.1 Desain Penelitian dan Flowchart Alur Kerja Sistem
+Uraikan terlebih dahulu tahapan prosedur penelitian secara naratif, kemudian WAJIB sajikan **FLOWCHART ALUR KERJA SISTEM / MODUL ALGORITMA** dalam blok kode vertikal standar ANSI (menggambarkan bagaimana sistem/aplikasi memproses masukan data hingga menampilkan keluaran — **DILARANG KERAS** memasukkan langkah penulisan skripsi seperti 'Pelabelan Manual' atau 'Penyusunan Laporan Hasil' ke dalam Flowchart Sistem!):
+Gambar 3.1 Flowchart Alur Kerja Sistem pada '{$project->judul}'
 ```
 [Mulai]
 ↓
-[Pengumpulan Dataset Sesuai Objek '{$project->judul}']
+[Input Data Teks / Unggah Berkas CSV pada Antarmuka Sistem]
 ↓
-[Pra-Pemrosesan Data (Case Folding, Cleaning, Tokenizing, Stopword, Stemming)]
+[Format Berkas dan Data Masukan Valid?]
 ↓
-[Pembobotan Fitur TF-IDF / Ekstraksi Fitur]
+[Pra-Pemrosesan Teks Otomatis (Case Folding, Cleaning, Tokenizing, Normalisasi Slang, Stopword, Stemming)]
 ↓
-[Pembagian Data: Training 80% dan Testing 20%]
+[Ekstraksi dan Pembobotan Vektor Fitur TF-IDF]
 ↓
-[Pelatihan dan Pengujian Model Algoritma]
+[Perhitungan Probabilitas Kelas dengan Algoritma Klasifikasi]
 ↓
-[Evaluasi Kinerja: Confusion Matrix (Akurasi, Presisi, Recall, F1-Score)]
-↓
-[Penyusunan Laporan Hasil dan Analisis Kesalahan]
+[Output Label Kategori Kelas dan Visualisasi Ringkasan pada Aplikasi Web]
 ↓
 [Selesai]
 ```
-Jelaskan setiap tahapan bagan alur di atas secara terperinci.
-3.2 Sumber dan Teknik Pengumpulan Dataset (Jelaskan sumber data, teknik crawling/scraping/API, kata kunci, periode penarikan data, dan total volume dataset).
-3.3 Tahapan Pra-Pemrosesan Data (Jabarkan mekanisme kerja setiap tahap prapemrosesan data secara terperinci dan sajikan Tabel 3.1 Tahapan Prapemrosesan Data).
-3.4 Pembobotan Fitur dan Pembagian Data (Jabarkan rumus pembobotan fitur dalam teks Unicode bersih dan rasio pembagian dataset latih/uji atau K-Fold Cross Validation).
-3.5 Pemodelan Algoritma (Tuliskan rumus matematis algoritma utama dalam teks Unicode bersih beserta penjelasan parameter dan mekanisme pelatihannya).
-3.6 Metrik Evaluasi Kinerja (Sajikan Tabel 3.2 Struktur Confusion Matrix [TP, TN, FP, FN] serta rumus perhitungan Akurasi, Precision, Recall, dan F1-Score).",
+Jelaskan mekanisme alur kerja sistem dari input, validasi, pemrosesan algoritma, hingga output pada Gambar 3.1 di atas secara terperinci.
+3.2 Sumber Data, Kriteria Inklusi-Eksklusi, dan Skema Pelabelan Kelas (Jelaskan sumber data, teknik perayapan, periode, serta sajikan **Tabel 3.1 Skema Kategori Kelas dan Kriteria Pelabelan** — DILARANG menaruh tabel angka hasil distribusi akhir dataset di Bab III agar tidak kembar dengan Tabel 4.1 di Bab IV!).
+3.3 Rancangan Tahapan Pra-Pemrosesan Data (Jabarkan aturan teknis setiap tahapan pra-pemrosesan dan sajikan **Tabel 3.2 Spesifikasi Aturan Pra-Pemrosesan Teks** tanpa menyalin contoh kalimat yang sama ke Bab IV).
+3.4 Skema Pembobotan Fitur dan Validasi Model (Jabarkan rumus pembobotan fitur dalam teks Unicode bersih, skema rasio pembagian data latih-uji secara metodologis tanpa tabel angka duplikat Bab IV, serta K-Fold Cross Validation).
+3.5 Pemodelan Matematis Algoritma (Tuliskan rumus matematis algoritma utama dalam teks Unicode bersih beserta mekanisme estimasi parameternya).
+3.6 Metrik Evaluasi Kinerja dan Rancangan Pengujian Sistem (Sajikan **Tabel 3.3 Struktur Matriks Confusion Matrix** simbolik, rumus Akurasi/Presisi/Recall/F1-Score, serta **Tabel 3.4 Rancangan Skenario Pengujian Fungsional Black-Box**).",
 
             $isEkonomi => "
 TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN BISNIS / EKONOMI KUANTITATIF) secara mendalam (MINIMAL 1800 - 2500 KATA).
 3.1 Jenis dan Desain Penelitian (Kuantitatif Asosiatif / Kausal beserta Flowchart Prosedur Penelitian):
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian
+Gambar 3.1 Bagan Alur Prosedur Penelitian
 ```
 [Mulai]
 ↓
@@ -6237,7 +6549,7 @@ b. Uji Prasyarat Analisis (Uji Normalitas Kolmogorov-Smirnov dan Uji Linearitas)
 c. Uji Hipotesis (Analisis Regresi Linier: Rumus Persamaan Regresi Ŷ = a + bX, Uji t Parsial, Koefisien Determinasi R²).
 3.8 Prosedur Penelitian (Flowchart Prosedur Penelitian)
 Uraikan penjelasan setiap tahapan prosedur penelitian dan GAMBARKAN BAGAN ALUR (FLOWCHART PROSEDUR PENELITIAN) di dalam blok kode:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian
+Gambar 3.1 Bagan Alur Prosedur Penelitian
 ```
 [Mulai]
 ↓
@@ -6269,7 +6581,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN PENDIDIKAN / QUASI-EKSPERIMEN / 
 3.6 Uji Coba Instrumen (Uji Validitas Butir, Reliabilitas KR-20/Cronbach, Tingkat Kesukaran, Daya Beda).
 3.7 Teknik Analisis Data (Uji Normalitas, Homogenitas, Uji Hipotesis Independent Sample t-test, dan Skor N-Gain).
 3.8 Prosedur Penelitian:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian Pendidikan
+Gambar 3.1 Bagan Alur Prosedur Penelitian Pendidikan
 ```
 [Mulai]
 ↓
@@ -6299,7 +6611,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN) secara lengkap berstandar S1 (M
 3.5 Teknik Pengumpulan Data.
 3.6 Uji Keabsahan / Instrumen Data.
 3.7 Teknik Analisis Data dan Prosedur Penelitian:
-Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian
+Gambar 3.1 Bagan Alur Prosedur Penelitian
 ```
 [Mulai]
 ↓
@@ -6567,7 +6879,7 @@ INSTRUKSI MUTLAK:
 {$customStructureNote}
 INSTRUKSI MUTLAK:
 - Seluruh sub-bab, TABEL PENELITIAN TERDAHULU, dan DIAGRAM KERANGKA BERPIKIR HARUS ditulis lengkap tuntas tanpa terpotong.
-- Di dalam kotak Gambar 2.1, tulis setiap kotak dalam SATU BARIS `[Isi Kotak Lengkap]` yang dipisahkan panah `↓`, dan WAJIB tuliskan nama variabel/konsep spesifik sesuai judul '{$project->judul}' (JANGAN memecah satu kotak menjadi 2 baris tanpa kurung siku, dan JANGAN menyisakan teks generik seperti '[Variabel Independen]').
+- Di dalam kotak Gambar 2.1 (5 kotak: 1 Masalah Atas, 2 Pilar Kiri Teori/Variabel, 3 Pilar Kanan Metode/Pendekatan, 4 Evaluasi/Analisis, 5 Luaran), tulis setiap kotak secara PADAT & RINGKAS (**maksimal 10–16 kata per kotak** dalam SATU BARIS `[Isi Kotak Padat]` dipisahkan `↓`) sesuai judul '{$project->judul}' agar seluruh kata terbaca utuh tanpa kalimat panjang bertele-tele.
 - WAJIB SITASI DI SETIAP SUB-BAB 2.1.x: Pastikan setiap sub-bab teori (`2.1.1`, `2.1.2`, `2.1.3`, `2.1.4`, dst.) masing-masing memuat minimal 2–3 sitasi ilmiah nyata (total >= 12–16 sitasi unik di Bab II). DILARANG ada sub-bab teori tanpa sitasi!
 - Tahun terbit semua jurnal penelitian terdahulu pada sub-bab 2.2 & Tabel 2.1 WAJIB antara {$tahunMin}-2026.
 - DILARANG KERAS menulis bagian 'Daftar Pustaka' / 'Referensi' di dalam Bab II; Daftar Pustaka dibuat terpisah oleh sistem.
@@ -7748,29 +8060,28 @@ ATURAN REVISI (SANGAT KETAT):
                     $pendingTableCaption = '';
                 }
 
-                // Tabel Akademik 3 Garis Terbuka (3-Line Open Academic Table Standar Skripsi SN-Dikti — Hitam Putih Murni)
-                $html .= "<table style='width:100%; table-layout:fixed; border-collapse:collapse; margin:4pt 0 12pt 0; font-size:{$fontSize}; font-family:inherit; border-top:1.2pt solid #000000; border-bottom:1.2pt solid #000000; border-left:none; border-right:none; {$avoidSplit}'>";
+                // Tabel Akademik Bergaris Lengkap (Full-Grid Crisp Table Standar Skripsi Indonesia — Utuh & Rapi Meski Lintas Halaman)
+                $html .= "<table style='width:100%; table-layout:fixed; border-collapse:collapse; margin:4pt 0 12pt 0; font-size:{$fontSize}; font-family:inherit; border:1pt solid #000000; {$avoidSplit}'>";
                 foreach ($rows as $rIdx => $cols) {
                     $isHeader = ($rIdx === 0);
                     if ($isHeader) {
-                        $html .= "<thead style='display:table-header-group; page-break-after:avoid; break-after:avoid;'><tr style='background:#ffffff; page-break-inside:avoid; page-break-after:avoid; break-after:avoid;'>";
+                        $html .= "<thead style='display:table-header-group; page-break-after:avoid; break-after:avoid;'><tr style='background:#f1f5f9; page-break-inside:avoid; page-break-after:avoid; break-after:avoid;'>";
                         foreach ($cols as $cIdx => $col) {
                             $cleanCol = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $col)));
                             $wStyle = isset($colWidths[$cIdx]) ? "width:{$colWidths[$cIdx]};" : "";
-                            $html .= "<th style='{$wStyle} padding:{$cellPadding}; font-weight:bold; text-align:center; vertical-align:middle; border-top:1.2pt solid #000000; border-bottom:0.9pt solid #000000; border-left:none; border-right:none; line-height:{$lineHeight}; font-size:{$headerSize}; word-break:normal; overflow-wrap:break-word; background:#ffffff;'>" . $this->pdfSafeText($cleanCol) . "</th>";
+                            $html .= "<th style='{$wStyle} padding:{$cellPadding}; font-weight:bold; text-align:center; vertical-align:middle; border:0.75pt solid #000000; border-bottom:1.2pt solid #000000; line-height:{$lineHeight}; font-size:{$headerSize}; word-break:normal; overflow-wrap:break-word; background:#f1f5f9;'>" . $this->pdfSafeText($cleanCol) . "</th>";
                         }
                         $html .= "</tr></thead><tbody>";
                     } else {
-                        $isLastDataRow = ($rIdx === count($rows) - 1);
-                        $rowBottomBorder = $isLastDataRow ? '1.2pt solid #000000' : '0.35pt solid #e2e8f0';
-                        $html .= "<tr style='background:#ffffff; page-break-inside:avoid;'>";
+                        $rowBg = ($rIdx % 2 === 0) ? '#fafbfc' : '#ffffff';
+                        $html .= "<tr style='background:{$rowBg}; page-break-inside:avoid;'>";
                         foreach ($cols as $cIdx => $col) {
                             $cleanCol = $this->formatAcademicMathText(trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $col)));
                             $isNum = ($cIdx === 0 && preg_match('/^\d+$/', $cleanCol));
                             $isMetric = preg_match('/^[\d\s,.\-%—\(\)<>±≤≥]+$/u', $cleanCol);
                             $align = ($isNum || $isMetric) ? 'center' : 'left';
                             $wStyle = isset($colWidths[$cIdx]) ? "width:{$colWidths[$cIdx]};" : "";
-                            $html .= "<td style='{$wStyle} padding:{$cellPadding}; text-align:{$align}; vertical-align:top; border-top:none; border-left:none; border-right:none; border-bottom:{$rowBottomBorder}; line-height:{$lineHeight}; font-size:{$fontSize}; word-wrap:break-word; overflow-wrap:break-word; background:#ffffff;'>" . $this->pdfSafeText($cleanCol) . "</td>";
+                            $html .= "<td style='{$wStyle} padding:{$cellPadding}; text-align:{$align}; vertical-align:top; border:0.65pt solid #000000; line-height:{$lineHeight}; font-size:{$fontSize}; word-wrap:break-word; overflow-wrap:break-word; background:{$rowBg};'>" . $this->pdfSafeText($cleanCol) . "</td>";
                         }
                         $html .= "</tr>";
                     }
@@ -7821,12 +8132,13 @@ ATURAN REVISI (SANGAT KETAT):
                 $isFramework = $this->detectIsFrameworkDiagram((string) $content, $rawCode, (string) $pendingFigureCaption, $validNodes);
                 $caption = !empty($pendingFigureCaption)
                     ? $pendingFigureCaption
-                    : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian');
+                    : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian');
                 $pendingFigureCaption = '';
                 if (!empty($validNodes)) {
-                    $useAnsiPdf = $this->activeRenderingProject
+                    $prodiIsAnsiPdf = $this->activeRenderingProject
                         ? self::isEngineeringOrItFlowchartDomain((string) $this->activeRenderingProject->prodi, (string) $this->activeRenderingProject->judul, (string) $this->activeRenderingProject->metode_penelitian)
                         : self::isEngineeringOrItFlowchartDomain('', (string) $judul, '');
+                    $useAnsiPdf = !$isFramework && $this->isTrueSystemOrAlgorithmFlowchart($validNodes, (string) $caption, $prodiIsAnsiPdf);
                     if (!$isFramework && !$useAnsiPdf && str_contains($caption, '(Flowchart)')) {
                         $caption = str_replace('Diagram Alur (Flowchart)', 'Bagan Alur', $caption);
                     }
@@ -8363,16 +8675,10 @@ ATURAN REVISI (SANGAT KETAT):
                 }
                 $colTwips = array_map(fn($p) => max(480, (int) round($totalWidthTwips * $p)), $pctMap);
 
-                // Tabel Akademik 3 Garis Terbuka (3-Line Open Academic Table Standar Skripsi SN-Dikti — Hitam Putih Murni)
+                // Tabel Akademik Bergaris Lengkap (Full-Grid Crisp Table Seragam dengan PDF & Web Preview + Anti-Orphan Header)
                 $table = $section->addTable([
-                    'borderTopSize' => 8,
-                    'borderTopColor' => '000000',
-                    'borderBottomSize' => 8,
-                    'borderBottomColor' => '000000',
-                    'borderLeftSize' => 0,
-                    'borderRightSize' => 0,
-                    'borderInsideVSize' => 0,
-                    'borderInsideHSize' => 0,
+                    'borderSize' => 6,
+                    'borderColor' => '000000',
                     'cellMarginTop' => 65,
                     'cellMarginBottom' => 65,
                     'cellMarginLeft' => 85,
@@ -8383,10 +8689,8 @@ ATURAN REVISI (SANGAT KETAT):
                     'layout' => \PhpOffice\PhpWord\Style\Table::LAYOUT_FIXED,
                 ]);
 
-                $totalRowCount = count($rows);
                 foreach ($rows as $rIdx => $rowCells) {
                     $isHeader = ($rIdx === 0);
-                    $isLastRow = ($rIdx === $totalRowCount - 1);
                     $tRow = $table->addRow(null, [
                         'tblHeader' => $isHeader,
                         'cantSplit' => true,
@@ -8403,16 +8707,11 @@ ATURAN REVISI (SANGAT KETAT):
                         $thisColWidth = $colTwips[$cIdx] ?? max(950, (int) round($totalWidthTwips / max(1, $maxCols)));
 
                         $cellStyle = [
-                            'bgColor' => 'FFFFFF',
+                            'bgColor' => $isHeader ? 'F1F5F9' : ($rIdx % 2 === 0 ? 'FAFBFC' : 'FFFFFF'),
                             'valign' => $isHeader ? 'center' : 'top',
                         ];
                         if ($isHeader) {
-                            $cellStyle['borderTopSize'] = 8;
-                            $cellStyle['borderTopColor'] = '000000';
-                            $cellStyle['borderBottomSize'] = 6;
-                            $cellStyle['borderBottomColor'] = '000000';
-                        } elseif ($isLastRow) {
-                            $cellStyle['borderBottomSize'] = 8;
+                            $cellStyle['borderBottomSize'] = 10;
                             $cellStyle['borderBottomColor'] = '000000';
                         }
 
@@ -8424,7 +8723,7 @@ ATURAN REVISI (SANGAT KETAT):
                             $cell,
                             $cleanCell,
                             ['name' => 'Times New Roman', 'size' => $fontSize, 'bold' => $isHeader],
-                            ['alignment' => $align, 'lineHeight' => 1.1, 'spaceBefore' => 0, 'spaceAfter' => 0, 'indentation' => ['firstLine' => 0]]
+                            ['alignment' => $align, 'lineHeight' => 1.1, 'spaceBefore' => 0, 'spaceAfter' => 0, 'keepNext' => $isHeader, 'indentation' => ['firstLine' => 0]]
                         );
                     }
                 }
@@ -8458,14 +8757,15 @@ ATURAN REVISI (SANGAT KETAT):
             if ($isFlowchart) {
                 $cleanNodes = $this->extractCleanFlowchartNodes($rawCode, $codeLines);
                 $isFramework = $this->detectIsFrameworkDiagram((string) $htmlContent, $rawCode, (string) $currentFigureCaption, $cleanNodes);
-                $caption = !empty($currentFigureCaption) ? $currentFigureCaption : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian');
+                $caption = !empty($currentFigureCaption) ? $currentFigureCaption : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian');
                 $currentFigureCaption = '';
 
                 if (!empty($cleanNodes)) {
                     {
-                        $useAnsiWord = $project instanceof Project
+                        $prodiIsAnsiWord = $project instanceof Project
                             ? self::isEngineeringOrItFlowchartDomain((string) $project->prodi, (string) $project->judul, (string) $project->metode_penelitian)
                             : true;
+                        $useAnsiWord = !$isFramework && $this->isTrueSystemOrAlgorithmFlowchart($cleanNodes, (string) $caption, $prodiIsAnsiWord);
                         if (!$isFramework && !$useAnsiWord && str_contains($caption, '(Flowchart)')) {
                             $caption = str_replace('Diagram Alur (Flowchart)', 'Bagan Alur', $caption);
                         }
@@ -8738,7 +9038,7 @@ ATURAN REVISI (SANGAT KETAT):
         $skipWords = ['tabel', 'gambar', 'bab', 'lampiran', 'bagan', 'pasal', 'tahun', 'ayat', 'nomor', 'undang', 'peraturan', 'siklus', 'hipotesis'];
 
         $addAuthorYear = static function (string $rawAuthor, string $rawYear) use (&$citations, $skipWords): void {
-            $author = trim((string) preg_replace('/^(?:menurut|berdasarkan|sejalan\s+dengan|oleh|dalam|see|cf\.?)\s+/iu', '', trim($rawAuthor)));
+            $author = trim((string) preg_replace('/^(?:(?:menurut|berdasarkan|sejalan\s+dengan|oleh|dalam|sebagaimana|penelitian|studi|temuan|hasil|laporan|teori|metode|pendekatan|pandangan|sementara|sedangkan|namun|selain|see|cf\.?)\s+)+/iu', '', trim($rawAuthor)));
             $author = trim($author, " \t\n\r\0\x0B,;:");
             if ($author === '' || mb_strlen($author) < 2 || mb_strlen($author) > 85) {
                 return;
