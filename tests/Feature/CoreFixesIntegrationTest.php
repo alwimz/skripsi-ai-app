@@ -1059,7 +1059,7 @@ TXT;
         $abstrak = $mAbstrak->invoke($ctrl, $project);
         $this->assertStringContainsString('3.000 komentar', $abstrak['id_body']);
         $this->assertStringNotContainsString('4.218', $abstrak['id_body']);
-        $this->assertStringContainsString('3.000 comments', $abstrak['en_body']);
+        $this->assertStringContainsString('3,000 comments', $abstrak['en_body']);
         $this->assertStringNotContainsString('4.218', $abstrak['en_body']);
         $this->assertStringContainsString('87,33 persen', $abstrak['id_body']);
         $this->assertStringNotContainsString('81,67', $abstrak['id_body']);

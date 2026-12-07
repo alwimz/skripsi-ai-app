@@ -1200,14 +1200,104 @@ class GeneratorController extends Controller
     }
 
     /**
-     * Pecah judul "Tabel X.Y ..." yang menempel di ujung paragraf tepat sebelum baris tabel Markdown "| ... |"
-     * menjadi baris caption tersendiri agar 100% tertangkap oleh DAFTAR TABEL, Word, dan PDF.
+     * Cek apakah sebaris teks merupakan baris judul Gambar/Bagan (bukan kalimat pembahasan naratif).
+     * Menerima hingga 280 karakter agar caption yang terlanjur memuat judul skripsi panjang tetap tertangkap
+     * (tidak bocor menjadi paragraf di atas diagram) lalu diringkas otomatis oleh normalizeConciseFigureCaption().
+     */
+    public static function isActualFigureCaptionLine(string $line): bool
+    {
+        $clean = trim(preg_replace('/^(?:\*{1,2}|<b[^>]*>|<strong[^>]*>)+|(?:\*{1,2}|<\/b>|<\/strong>)+$/iu', '', trim(self::safeStripHtmlTags($line))));
+        if ($clean === '' || mb_strlen($clean, 'UTF-8') > 280) {
+            return false;
+        }
+        if (!preg_match('/^(?:Gambar|Bagan)\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.+)$/iu', $clean, $m)) {
+            return false;
+        }
+        $tail = trim($m[2]);
+        if ($tail === '') {
+            return false;
+        }
+        if (preg_match('/^(?:(?:di\s+atas|di\s+bawah|berikut|tersebut)\s+)?(?:menunjukkan|memperlihatkan|menyajikan|menggambarkan|mengilustrasikan|menjelaskan|menerangkan|mendeskripsikan|merupakan|adalah|menampilkan|terlihat|dapat\s+dilihat)\b/iu', $tail)) {
+            return false;
+        }
+        if (preg_match('/\b(?:menunjukkan\s+bahwa|dapat\s+dilihat\s+pada|memperlihatkan\s+(?:alur|bahwa)|sebagaimana\s+ditunjukkan)\b/iu', $tail)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Cek apakah sebaris teks merupakan baris judul Tabel X.Y (bukan kalimat pembahasan naratif).
+     */
+    public static function isActualTableCaptionLine(string $line): bool
+    {
+        $clean = trim(preg_replace('/^(?:\*{1,2}|<b[^>]*>|<strong[^>]*>)+|(?:\*{1,2}|<\/b>|<\/strong>)+$/iu', '', trim(self::safeStripHtmlTags($line))));
+        if ($clean === '' || mb_strlen($clean, 'UTF-8') > 160) {
+            return false;
+        }
+        if (!preg_match('/^Tabel\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.+)$/iu', $clean, $m)) {
+            return false;
+        }
+        $tail = trim($m[2]);
+        if ($tail === '') {
+            return false;
+        }
+        if (preg_match('/^(?:(?:di\s+atas|di\s+bawah|berikut|tersebut)\s+)?(?:menunjukkan|memperlihatkan|menyajikan|mengindikasikan|membuktikan|menjelaskan|menerangkan|merangkum|memuat|merupakan|adalah|terlihat|dapat\s+dilihat)\b/iu', $tail)) {
+            return false;
+        }
+        if (preg_match('/\b(?:menunjukkan\s+bahwa|dapat\s+dilihat|berdasarkan\s+tabel|terlihat\s+pada|memperlihatkan\s+bahwa)\b/iu', $tail)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Ringkas & bakukan judul Gambar X.Y agar padat sesuai standar skripsi (maksimal ~5-9 kata,
+     * memotong ekor judul skripsi panjang seperti "... pada Pengembangan Modul Klasifikasi Multikelas ...").
+     */
+    public static function normalizeConciseFigureCaption(string $rawCaption): string
+    {
+        $clean = trim(preg_replace('/^(?:\*{1,2}|<b[^>]*>|<strong[^>]*>)+|(?:\*{1,2}|<\/b>|<\/strong>)+$/iu', '', trim(self::safeStripHtmlTags($rawCaption))));
+        $clean = rtrim($clean, ". \t");
+        if (!preg_match('/^(?:Gambar|Bagan)\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.+)$/iu', $clean, $m)) {
+            return $clean;
+        }
+        $num = trim($m[1]);
+        $title = trim(ltrim($m[2], ":- \t"));
+        $title = trim(preg_replace('/[\x{2018}\x{2019}\x{201C}\x{201D}"\x27]+/u', '', $title));
+
+        // 1. Potong ekor "pada/untuk/dalam <Judul Skripsi Panjang>"
+        if (preg_match('/^(.{10,70}?)\s+(?:pada|untuk|dalam)\s+(?:Pengembangan|Perancangan|Rancang\s+Bangun|Analisis|Implementasi|Penerapan|Evaluasi|Optimasi|Klasifikasi|Prediksi|Deteksi|Sistem\s+Informasi|Aplikasi|Pengaruh|Hubungan|Studi\s+Kasus|Penelitian)\b.+$/iu', $title, $mCore)) {
+            $title = trim($mCore[1]);
+        }
+
+        // 2. Jika masih terlalu panjang (> 72 karakter), ambil frasa inti standar atau potong sebelum klausa objek panjang
+        if (mb_strlen($title, 'UTF-8') > 72) {
+            if (preg_match('/^((?:Flowchart|Diagram\s+Alur(?:\s*\(Flowchart\))?|Bagan\s+Alur)\s+(?:Kerja\s+)?(?:Sistem(?:\s+[A-Za-z]+){0,2}|Prosedur\s+Penelitian(?:\s+[A-Za-z]+){0,2})|Bagan\s+Kerangka\s+(?:Pemikiran|Berpikir|Konseptual)(?:\s+Penelitian)?)\b/iu', $title, $mStd)) {
+                $title = trim($mStd[1]);
+            } elseif (preg_match('/^(.{16,68}?)\s+(?:terhadap|menggunakan|dengan\s+(?:algoritma|metode|pendekatan)|berbasis|studi\s+kasus|di\s+(?:pt|cv|rs|rsud|puskesmas|universitas|sekolah|sma|smk|smp|sd|kabupaten|kota))\b/iu', $title, $mCut)) {
+                $title = trim($mCut[1]);
+            }
+        }
+
+        return "Gambar {$num} {$title}";
+    }
+
+    /**
+     * Pecah caption inline, ringkas & satukan caption Gambar sebelum/sesudah blok diagram ``` agar TIDAK PERNAH dobel
+     * (atas + bawah), serta urutkan ulang nomor Tabel X.Y duplikat dalam satu bab secara otomatis.
      */
     private function splitInlineTableCaptions(string $content): string
     {
-        if (!str_contains($content, '|') || !stripos($content, 'Tabel ')) {
+        if (trim($content) === '') {
             return $content;
         }
+        $hasTableHint = str_contains($content, '|') && stripos($content, 'Tabel ') !== false;
+        $hasFigHint = str_contains($content, '```') || stripos($content, 'Gambar ') !== false || stripos($content, 'Bagan ') !== false;
+        if (!$hasTableHint && !$hasFigHint) {
+            return $content;
+        }
+
         $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $content));
         $out = [];
         $count = count($lines);
@@ -1232,8 +1322,171 @@ class GeneratorController extends Controller
                 $out[] = rtrim(trim($mSplit[2]), '. ');
                 continue;
             }
+            if (
+                str_starts_with($nextNonEmpty, '```')
+                && !preg_match('/^(?:\*{1,2}|<b>)?(?:Gambar|Bagan)\s+\d+\.\d+/i', $trim)
+                && preg_match('/^(.{15,}?\b(?:pada|dalam|sebagai\s+berikut)\s+)((?:Gambar|Bagan)\s+(\d+\.\d+)\s+([A-ZÀ-Ÿ][^\n]{3,180}?))\.?\s*$/u', $trim, $mFigSplit)
+            ) {
+                $out[] = rtrim($mFigSplit[1]) . ' Gambar ' . $mFigSplit[3] . '.';
+                $out[] = '';
+                $out[] = self::normalizeConciseFigureCaption($mFigSplit[2]);
+                continue;
+            }
             $out[] = $line;
         }
+
+        // Tahap 2: Normalisasi caption Gambar & konsolidasi caption sebelum/sesudah blok ``` agar tidak pernah muncul ganda
+        $inCode = false;
+        $fences = [];
+        $openFenceIdx = null;
+        $nOut = count($out);
+        for ($i = 0; $i < $nOut; $i++) {
+            $t = trim(self::safeStripHtmlTags($out[$i]));
+            if (str_starts_with($t, '```')) {
+                if (!$inCode) {
+                    $inCode = true;
+                    $openFenceIdx = $i;
+                } else {
+                    $inCode = false;
+                    if ($openFenceIdx !== null) {
+                        $fences[] = [$openFenceIdx, $i];
+                    }
+                    $openFenceIdx = null;
+                }
+                continue;
+            }
+            if (!$inCode && self::isActualFigureCaptionLine($t)) {
+                $out[$i] = self::normalizeConciseFigureCaption($t);
+            }
+        }
+
+        foreach ($fences as [$fOpen, $fClose]) {
+            $beforeIdx = null;
+            for ($b = $fOpen - 1; $b >= max(0, $fOpen - 3); $b--) {
+                $bt = trim(self::safeStripHtmlTags($out[$b]));
+                if ($bt === '') {
+                    continue;
+                }
+                if (self::isActualFigureCaptionLine($bt)) {
+                    $beforeIdx = $b;
+                }
+                break;
+            }
+            $afterIdx = null;
+            for ($a = $fClose + 1; $a <= min($nOut - 1, $fClose + 3); $a++) {
+                $at = trim(self::safeStripHtmlTags($out[$a]));
+                if ($at === '') {
+                    continue;
+                }
+                if (self::isActualFigureCaptionLine($at)) {
+                    $afterIdx = $a;
+                }
+                break;
+            }
+            if ($beforeIdx !== null && $afterIdx !== null) {
+                $capB = self::normalizeConciseFigureCaption($out[$beforeIdx]);
+                $capA = self::normalizeConciseFigureCaption($out[$afterIdx]);
+                // Pilih caption yang lebih spesifik (bukan sekadar fallback generik 'Prosedur Penelitian' jika satunya 'Flowchart Alur Kerja Sistem')
+                $chosen = (stripos($capB, 'Prosedur Penelitian') !== false && stripos($capA, 'Prosedur Penelitian') === false) ? $capA : $capB;
+                $out[$beforeIdx] = $chosen;
+                $out[$afterIdx] = '';
+            } elseif ($beforeIdx === null && $afterIdx !== null) {
+                // Pindahkan caption pasca-fence ke tepat sebelum fence agar semua renderer (Web/PDF/Word) menaruhnya satu kali di BAWAH gambar tanpa memicu fallback ganda
+                $capA = self::normalizeConciseFigureCaption($out[$afterIdx]);
+                $out[$afterIdx] = '';
+                $out[$fOpen] = $capA . "\n" . $out[$fOpen];
+            }
+        }
+        $out = explode("\n", implode("\n", $out));
+
+        // Tahap 3: Perbaiki nomor Tabel X.Y duplikat dalam bab yang sama (mis. dua "Tabel 3.3" di Bab III -> 3.3, 3.4, 3.5)
+        $nOut = count($out);
+        $inCode = false;
+        $chapTables = [];
+        for ($i = 0; $i < $nOut; $i++) {
+            $t = trim(self::safeStripHtmlTags($out[$i]));
+            if (str_starts_with($t, '```')) {
+                $inCode = !$inCode;
+                continue;
+            }
+            if ($inCode || !self::isActualTableCaptionLine($t)) {
+                continue;
+            }
+            // Pastikan diikuti baris tabel Markdown |...| dalam 1-3 baris non-kosong berikutnya
+            $followedByTable = false;
+            $tableEndIdx = $i;
+            for ($j = $i + 1; $j < min($nOut, $i + 5); $j++) {
+                $jt = trim($out[$j]);
+                if ($jt === '') {
+                    continue;
+                }
+                if (str_starts_with($jt, '|') && substr_count($jt, '|') >= 2) {
+                    $followedByTable = true;
+                    $tableEndIdx = $j;
+                    while ($tableEndIdx + 1 < $nOut) {
+                        $nt = trim($out[$tableEndIdx + 1]);
+                        if ($nt !== '' && str_starts_with($nt, '|') && substr_count($nt, '|') >= 2) {
+                            $tableEndIdx++;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+            if ($followedByTable && preg_match('/^Tabel\s+((\d+)\.(\d+))\b/iu', $t, $mt)) {
+                $chapTables[$mt[2]][] = [
+                    'line' => $i,
+                    'end_table' => $tableEndIdx,
+                    'old_num' => $mt[1],
+                ];
+            }
+        }
+
+        foreach ($chapTables as $chapPrefix => $tblList) {
+            $oldNums = array_column($tblList, 'old_num');
+            if (count($oldNums) <= 1 || count($oldNums) === count(array_unique($oldNums))) {
+                continue;
+            }
+            foreach ($tblList as $idxSeq => $tInfo) {
+                $expectedNum = $chapPrefix . '.' . ($idxSeq + 1);
+                $oldNum = $tInfo['old_num'];
+                if ($expectedNum === $oldNum) {
+                    continue;
+                }
+                $cLine = $tInfo['line'];
+                $out[$cLine] = (string) preg_replace(
+                    '/^(?:(\*{1,2}|<b[^>]*>|<strong[^>]*>)?Tabel\s+)' . preg_quote($oldNum, '/') . '\b/iu',
+                    '$1Tabel ' . $expectedNum,
+                    $out[$cLine],
+                    1
+                );
+                // Selaraskan penyebutan di 1-2 paragraf tepat sebelum tabel dan 1 paragraf tepat sesudah tabel
+                for ($p = $cLine - 1; $p >= max(0, $cLine - 3); $p--) {
+                    $pt = trim($out[$p]);
+                    if ($pt === '') {
+                        continue;
+                    }
+                    if (str_starts_with($pt, '|') || str_starts_with($pt, '#') || str_starts_with($pt, '```') || self::isActualTableCaptionLine($pt)) {
+                        break;
+                    }
+                    $out[$p] = (string) preg_replace('/\bTabel\s+' . preg_quote($oldNum, '/') . '\b/u', 'Tabel ' . $expectedNum, $out[$p]);
+                    break;
+                }
+                for ($a = $tInfo['end_table'] + 1; $a <= min($nOut - 1, $tInfo['end_table'] + 3); $a++) {
+                    $at = trim($out[$a]);
+                    if ($at === '' || preg_match('/^(?:\*{1,2}|_)?Sumber\s*:/iu', $at)) {
+                        continue;
+                    }
+                    if (str_starts_with($at, '|') || str_starts_with($at, '#') || str_starts_with($at, '```') || self::isActualTableCaptionLine($at)) {
+                        break;
+                    }
+                    $out[$a] = (string) preg_replace('/\bTabel\s+' . preg_quote($oldNum, '/') . '\b/u', 'Tabel ' . $expectedNum, $out[$a]);
+                    break;
+                }
+            }
+        }
+
         return implode("\n", $out);
     }
 
@@ -2437,8 +2690,8 @@ class GeneratorController extends Controller
             return;
         }
 
-        [$verifiedMatched] = $this->buildVerifiedMatchedDaftarPustaka($project, $citationsList, $gayaSitasi);
-        if (empty($verifiedMatched)) {
+        [$verifiedMatched, $unmatchedCits] = $this->buildVerifiedMatchedDaftarPustaka($project, $citationsList, $gayaSitasi);
+        if (empty($verifiedMatched) && empty($unmatchedCits) && trim((string) ($project->daftar_pustaka ?? '')) === '') {
             return;
         }
 
@@ -2483,6 +2736,16 @@ class GeneratorController extends Controller
             }
         }
 
+        // Lengkapi otomatis sitasi baru hasil Susun Ulang Bab parsial (mis. Fitroh, 2026) yang belum ada di Daftar Pustaka via Crossref
+        if (!$isNumberedCheck && !empty($unmatchedCits) && (!app()->runningUnitTests() || Http::preventingStrayRequests())) {
+            $resolvedExtras = $this->resolveUnmatchedCitationsViaCrossref($unmatchedCits, $existingLower, (string) $project->judul, $gayaSitasi, count($dpLines) + 1, 4);
+            foreach ($resolvedExtras as $extraLine) {
+                $dpLines[] = $extraLine;
+                $existingLower .= "\n" . strtolower($extraLine);
+                $added = true;
+            }
+        }
+
         if ($added || $pruned) {
             $dpLines = array_map(function (string $line): string {
                 return (string) preg_replace_callback('/^([A-Z]{3,})(,\s+[A-Z]\.)/u', function ($mCap) {
@@ -2498,6 +2761,100 @@ class GeneratorController extends Controller
             }
             $project->daftar_pustaka = implode("\n", $dpLines);
         }
+    }
+
+    /**
+     * Cari entri bibliografi ber-DOI asli di Crossref untuk sitasi Author (Year) yang belum tercakup di Daftar Pustaka.
+     */
+    private function resolveUnmatchedCitationsViaCrossref(array $unmatchedCits, string $existingLower, string $judul, string $gayaSitasi, int $startIdx = 1, int $maxLookups = 4): array
+    {
+        $resolved = [];
+        $lookupCount = 0;
+        $topicShort = $this->buildJournalSearchQuery($judul, 2);
+
+        foreach ($unmatchedCits as $uCit) {
+            if ($lookupCount >= $maxLookups) {
+                break;
+            }
+            if (!preg_match('/^([A-Za-zÀ-ÿ\'\-]{3,}).*?\b((?:19|20)\d{2})\b/u', trim((string) $uCit), $mu)) {
+                continue;
+            }
+            $uSurname = trim($mu[1]);
+            $uYear = (int) $mu[2];
+            if (str_contains($existingLower, strtolower($uSurname)) && str_contains($existingLower, (string) $uYear)) {
+                continue;
+            }
+            $lookupCount++;
+
+            $queries = array_values(array_unique(array_filter([$topicShort, ''])));
+            foreach ($queries as $qBib) {
+                try {
+                    $params = [
+                        'query.author' => $uSurname,
+                        'filter' => "from-pub-date:{$uYear}-01-01,until-pub-date:{$uYear}-12-31",
+                        'rows' => 3,
+                        'select' => 'title,author,container-title,published,volume,issue,page,DOI',
+                    ];
+                    if ($qBib !== '') {
+                        $params['query.bibliographic'] = $qBib;
+                    }
+                    $crSingle = Http::timeout(3)
+                        ->withHeaders(['User-Agent' => 'SkripsiLab-Academic/2.5 (mailto:support@skripsilabai.com)'])
+                        ->get('https://api.crossref.org/works', $params);
+                    if (!$crSingle->successful()) {
+                        continue;
+                    }
+                    $items = $crSingle->json()['message']['items'] ?? [];
+                    foreach ($items as $crItem) {
+                        if (!is_array($crItem) || empty($crItem['title'][0])) {
+                            continue;
+                        }
+                        $cAuthors = $crItem['author'] ?? [];
+                        $apaL = [];
+                        $ieeeL = [];
+                        $firstFam = '';
+                        foreach (array_slice($cAuthors, 0, 3) as $ca) {
+                            $fam = trim((string) ($ca['family'] ?? ''));
+                            if ($fam === '') {
+                                continue;
+                            }
+                            if (mb_strlen($fam) > 2 && mb_strtoupper($fam, 'UTF-8') === $fam) {
+                                $fam = mb_convert_case(mb_strtolower($fam, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+                            }
+                            if ($firstFam === '') {
+                                $firstFam = $fam;
+                            }
+                            $giv = trim((string) ($ca['given'] ?? ''));
+                            $init = $giv !== '' ? strtoupper(mb_substr($giv, 0, 1)) . '.' : '';
+                            $apaL[] = trim($fam . ($init !== '' ? ', ' . $init : ''));
+                            $ieeeL[] = trim(($init !== '' ? $init . ' ' : '') . $fam);
+                        }
+                        if (!empty($apaL) && stripos($firstFam, $uSurname) !== false) {
+                            $entryRef = [
+                                'in_text' => $firstFam,
+                                'first_surname' => $firstFam,
+                                'year' => $uYear,
+                                'authors_apa' => count($apaL) > 1 ? implode(', ', array_slice($apaL, 0, -1)) . ', & ' . end($apaL) : $apaL[0],
+                                'authors_ieee' => count($ieeeL) > 2 ? $ieeeL[0] . ' et al.' : implode(' and ', $ieeeL),
+                                'title' => trim((string) $crItem['title'][0]),
+                                'venue' => trim((string) ($crItem['container-title'][0] ?? 'Jurnal Ilmiah')),
+                                'vol' => trim((string) ($crItem['volume'] ?? '')),
+                                'iss' => trim((string) ($crItem['issue'] ?? '')),
+                                'pages' => trim((string) ($crItem['page'] ?? '')),
+                                'doi' => !empty($crItem['DOI']) ? 'https://doi.org/' . $crItem['DOI'] : '',
+                            ];
+                            $fmtLine = $this->formatVerifiedReferenceEntry($entryRef, $gayaSitasi, $startIdx + count($resolved));
+                            $resolved[] = $fmtLine;
+                            $existingLower .= "\n" . strtolower($fmtLine);
+                            break 2;
+                        }
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+        }
+
+        return $resolved;
     }
 
     /**
@@ -2782,9 +3139,10 @@ class GeneratorController extends Controller
         $pageMap = $this->computeDynamicChapterPages($project, $isProposal);
         $chapters = $isProposal ? ['bab1', 'bab2', 'bab3'] : ['bab1', 'bab2', 'bab3', 'bab4', 'bab5'];
         $seen = [];
+        $prodiIsAnsi = self::isEngineeringOrItFlowchartDomain((string) $project->prodi, (string) $project->judul, (string) $project->metode_penelitian);
 
         foreach ($chapters as $key) {
-            $content = (string) ($project->{$key . '_content'} ?? '');
+            $content = $this->splitInlineTableCaptions((string) ($project->{$key . '_content'} ?? ''));
             if (empty(trim($content)) || empty($pageMap[$key]['count'])) {
                 continue;
             }
@@ -2793,33 +3151,45 @@ class GeneratorController extends Controller
             $chapPages = $pageMap[$key]['count'];
             $lines = explode("\n", $content);
             $totalLines = max(1, count($lines));
+            $inCode = false;
 
             $foundExplicitInChapter = false;
             foreach ($lines as $lIdx => $line) {
-                $trimmed = trim(strip_tags($line));
-                if (preg_match('/^(?:\*{1,2}|<strong[^>]*>)?(?:Gambar|Bagan)\s+(\d+\.\d+[\w\.\-]*)\s*[:\-\s]*(.*?)(?:\*{1,2}|<\/strong>)?$/i', $trimmed, $m)) {
-                    $rawTitle = trim(ltrim($m[2], ":- \t"));
-                    if (mb_strlen($rawTitle) > 95 || preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan alur/i', $rawTitle)) {
+                $trimmed = trim(self::safeStripHtmlTags($line));
+                if (str_starts_with($trimmed, '```')) {
+                    $inCode = !$inCode;
+                    continue;
+                }
+                if ($inCode || !self::isActualFigureCaptionLine($trimmed)) {
+                    continue;
+                }
+                $concise = self::normalizeConciseFigureCaption($trimmed);
+                if (preg_match('/^Gambar\s+(\d+\.\d+[\w.\-]*)\s*(.*)$/iu', $concise, $m)) {
+                    $num = $m[1];
+                    if (isset($seen[$num])) {
                         continue;
                     }
-                    $num = $m[1];
-                    if (isset($seen[$num])) continue;
                     $seen[$num] = true;
                     $foundExplicitInChapter = true;
-                    $title = $rawTitle ?: "Gambar {$num}";
+                    $title = trim($m[2]) ?: "Gambar {$num}";
                     $estPage = min($pageMap[$key]['end'], $basePage + (int) floor(($lIdx / $totalLines) * $chapPages));
                     $figures[] = ['label' => "Gambar {$num} {$title}", 'page' => (string) $estPage];
                 }
             }
 
-            // Hanya tambahkan default jika bab berisi blok diagram kode tapi belum ada caption eksplisit
+            // Hanya tambahkan default sesuai rumpun keilmuan jika bab berisi blok diagram kode tapi belum ada caption eksplisit
             if (!$foundExplicitInChapter && str_contains($content, '```')) {
+                $fencePos = strpos($content, '```');
+                $fenceRatio = $fencePos !== false ? (substr_count(substr($content, 0, $fencePos), "\n") / $totalLines) : 0.5;
+                $estFencePage = min($pageMap[$key]['end'], $basePage + (int) floor($fenceRatio * $chapPages));
                 if ($key === 'bab2' && !isset($seen['2.1'])) {
                     $seen['2.1'] = true;
-                    $figures[] = ['label' => 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian', 'page' => (string) min($pageMap[$key]['end'], $basePage + max(0, $chapPages - 1))];
+                    $figures[] = ['label' => 'Gambar 2.1 Bagan Kerangka Pemikiran Penelitian', 'page' => (string) $estFencePage];
                 } elseif ($key === 'bab3' && !isset($seen['3.1'])) {
                     $seen['3.1'] = true;
-                    $figures[] = ['label' => 'Gambar 3.1 Bagan Alur Prosedur Penelitian', 'page' => (string) min($pageMap[$key]['end'], $basePage + max(0, $chapPages - 1))];
+                    $isSysFlow = $prodiIsAnsi && $this->isTrueSystemOrAlgorithmFlowchart([$content], '', true);
+                    $defaultBab3Label = $isSysFlow ? 'Gambar 3.1 Flowchart Alur Kerja Sistem' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian';
+                    $figures[] = ['label' => $defaultBab3Label, 'page' => (string) $estFencePage];
                 }
             }
         }
@@ -6316,7 +6686,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENGEMBANGAN SISTEM / R&D) secara mendalam 
 Disesuaikan secara persis dengan Judul: '{$project->judul}' dan Program Studi: '{$project->prodi}'.
 3.1 Tahapan Metode Pengembangan Sistem & Flowchart Alur Kerja Sistem:
 Uraikan tahapan metode pengembangan perangkat lunak (SDLC Waterfall / Prototype / Agile) dalam narasi terstruktur, kemudian WAJIB sajikan **FLOWCHART ALUR KERJA SISTEM** (menggambarkan bagaimana sistem/aplikasi bekerja memproses input pengguna hingga output di layar — DILARANG memasukkan tahapan administratif penulisan skripsi seperti 'Studi Literatur' atau 'Penyusunan Laporan' ke dalam Flowchart Sistem!):
-Gambar 3.1 Flowchart Alur Kerja Sistem pada '{$project->judul}'
+Gambar 3.1 Flowchart Alur Kerja Sistem
 ```
 [Mulai]
 ↓
@@ -6326,7 +6696,7 @@ Gambar 3.1 Flowchart Alur Kerja Sistem pada '{$project->judul}'
 ↓
 [Pemrosesan Logika Bisnis Sistem & Pengolahan Basis Data]
 ↓
-[Eksekusi Modul Utama Sesuai Fungsi '{$project->judul}']
+[Eksekusi Modul Utama Sistem Sesuai Kebutuhan Fungsional]
 ↓
 [Output Tampilan Hasil Pemrosesan & Laporan Sistem pada Antarmuka]
 ↓
@@ -6476,7 +6846,7 @@ TUGAS: Tulis Isi BAB III (METODOLOGI PENELITIAN & PERANCANGAN SISTEM INFORMATIKA
 WAJIB MEMUAT SUB-BAB TEKNIS LENGKAP:
 3.1 Desain Penelitian dan Flowchart Alur Kerja Sistem
 Uraikan terlebih dahulu tahapan prosedur penelitian secara naratif, kemudian WAJIB sajikan **FLOWCHART ALUR KERJA SISTEM / MODUL ALGORITMA** dalam blok kode vertikal standar ANSI (menggambarkan bagaimana sistem/aplikasi memproses masukan data hingga menampilkan keluaran — **DILARANG KERAS** memasukkan langkah penulisan skripsi seperti 'Pelabelan Manual' atau 'Penyusunan Laporan Hasil' ke dalam Flowchart Sistem!):
-Gambar 3.1 Flowchart Alur Kerja Sistem pada '{$project->judul}'
+Gambar 3.1 Flowchart Alur Kerja Sistem
 ```
 [Mulai]
 ↓
@@ -6494,10 +6864,10 @@ Gambar 3.1 Flowchart Alur Kerja Sistem pada '{$project->judul}'
 ↓
 [Selesai]
 ```
-Jelaskan mekanisme alur kerja sistem dari input, validasi, pemrosesan algoritma, hingga output pada Gambar 3.1 di atas secara terperinci.
+(ATURAN CAPTION GAMBAR: Tulis judul `Gambar 3.1 Flowchart Alur Kerja Sistem` HANYA SATU KALI secara singkat maksimal 5–7 kata tanpa menyalin judul skripsi!) Jelaskan mekanisme alur kerja sistem dari input, validasi, pemrosesan algoritma, hingga output pada Gambar 3.1 secara terperinci.
 3.2 Sumber Data, Kriteria Inklusi-Eksklusi, dan Skema Pelabelan Kelas (Jelaskan sumber data, teknik perayapan, periode, serta sajikan **Tabel 3.1 Skema Kategori Kelas dan Kriteria Pelabelan** — DILARANG menaruh tabel angka hasil distribusi akhir dataset di Bab III agar tidak kembar dengan Tabel 4.1 di Bab IV!).
 3.3 Rancangan Tahapan Pra-Pemrosesan Data (Jabarkan aturan teknis setiap tahapan pra-pemrosesan dan sajikan **Tabel 3.2 Spesifikasi Aturan Pra-Pemrosesan Teks** tanpa menyalin contoh kalimat yang sama ke Bab IV).
-3.4 Skema Pembobotan Fitur dan Validasi Model (Jabarkan rumus pembobotan fitur dalam teks Unicode bersih, skema rasio pembagian data latih-uji secara metodologis tanpa tabel angka duplikat Bab IV, serta K-Fold Cross Validation).
+3.4 Skema Pembobotan Fitur dan Validasi Model (Jabarkan rumus pembobotan fitur dalam teks Unicode bersih, jelaskan rasio pembagian data latih dan data uji HANYA dalam kalimat narasi metodologis — **DILARANG KERAS membuat Tabel Pembagian Data Latih dan Data Uji di Bab III** agar tidak duplikat dengan Tabel 4.2 di Bab IV dan agar penomoran tabel Bab III tetap berurutan Tabel 3.1, Tabel 3.2, Tabel 3.3, dan Tabel 3.4 — serta jelaskan mekanisme K-Fold Cross Validation).
 3.5 Pemodelan Matematis Algoritma (Tuliskan rumus matematis algoritma utama dalam teks Unicode bersih beserta mekanisme estimasi parameternya).
 3.6 Metrik Evaluasi Kinerja dan Rancangan Pengujian Sistem (Sajikan **Tabel 3.3 Struktur Matriks Confusion Matrix** simbolik, rumus Akurasi/Presisi/Recall/F1-Score, serta **Tabel 3.4 Rancangan Skenario Pengujian Fungsional Black-Box**).",
 
@@ -8130,15 +8500,15 @@ ATURAN REVISI (SANGAT KETAT):
             if ($isFlowchart) {
                 $validNodes = $this->extractCleanFlowchartNodes($rawCode, $codeLines);
                 $isFramework = $this->detectIsFrameworkDiagram((string) $content, $rawCode, (string) $pendingFigureCaption, $validNodes);
+                $prodiIsAnsiPdf = $this->activeRenderingProject
+                    ? self::isEngineeringOrItFlowchartDomain((string) $this->activeRenderingProject->prodi, (string) $this->activeRenderingProject->judul, (string) $this->activeRenderingProject->metode_penelitian)
+                    : self::isEngineeringOrItFlowchartDomain('', (string) $judul, '');
+                $useAnsiPdf = !$isFramework && $this->isTrueSystemOrAlgorithmFlowchart($validNodes, (string) $pendingFigureCaption, $prodiIsAnsiPdf);
                 $caption = !empty($pendingFigureCaption)
-                    ? $pendingFigureCaption
-                    : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian');
+                    ? self::normalizeConciseFigureCaption($pendingFigureCaption)
+                    : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Pemikiran Penelitian' : ($useAnsiPdf ? 'Gambar 3.1 Flowchart Alur Kerja Sistem' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian'));
                 $pendingFigureCaption = '';
                 if (!empty($validNodes)) {
-                    $prodiIsAnsiPdf = $this->activeRenderingProject
-                        ? self::isEngineeringOrItFlowchartDomain((string) $this->activeRenderingProject->prodi, (string) $this->activeRenderingProject->judul, (string) $this->activeRenderingProject->metode_penelitian)
-                        : self::isEngineeringOrItFlowchartDomain('', (string) $judul, '');
-                    $useAnsiPdf = !$isFramework && $this->isTrueSystemOrAlgorithmFlowchart($validNodes, (string) $caption, $prodiIsAnsiPdf);
                     if (!$isFramework && !$useAnsiPdf && str_contains($caption, '(Flowchart)')) {
                         $caption = str_replace('Diagram Alur (Flowchart)', 'Bagan Alur', $caption);
                     }
@@ -8241,23 +8611,17 @@ ATURAN REVISI (SANGAT KETAT):
             }
 
             // Judul Tabel (Disimpan agar langsung menempel di atas tabel tanpa terpisah halaman)
-            if (preg_match('/^(?:\*{1,2}|<b>)?Tabel\s+\d+\.\d+/i', $trimmed)) {
+            if (preg_match('/^(?:\*{1,2}|<b>)?Tabel\s+\d+\.\d+/i', $trimmed) && self::isActualTableCaptionLine($trimmed)) {
                 $closeLists();
-                $cleanCap = trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $trimmed));
-                if (mb_strlen($cleanCap) <= 130 && !preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan/i', $cleanCap)) {
-                    $pendingTableCaption = $cleanCap;
-                    continue;
-                }
+                $pendingTableCaption = trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $trimmed));
+                continue;
             }
 
-            // Judul Gambar / Bagan (Disimpan untuk diletakkan di BAWAH diagram sesuai standar skripsi)
-            if (preg_match('/^(?:\*{1,2}|<b>)?(?:Gambar|Bagan)\s+\d+\.\d+/i', $trimmed)) {
+            // Judul Gambar / Bagan (Disimpan & diringkas untuk diletakkan satu kali di BAWAH diagram sesuai standar skripsi)
+            if (preg_match('/^(?:\*{1,2}|<b>)?(?:Gambar|Bagan)\s+\d+\.\d+/i', $trimmed) && self::isActualFigureCaptionLine($trimmed)) {
                 $closeLists();
-                $cleanCap = trim(preg_replace('/^(\*{1,2}|<b>)+|(\*{1,2}|<\/b>)+$/i', '', $trimmed));
-                if (mb_strlen($cleanCap) <= 130 && !preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan/i', $cleanCap)) {
-                    $pendingFigureCaption = $cleanCap;
-                    continue;
-                }
+                $pendingFigureCaption = self::normalizeConciseFigureCaption($trimmed);
+                continue;
             }
 
             // Keterangan Sumber Tabel / Gambar
@@ -8357,14 +8721,14 @@ ATURAN REVISI (SANGAT KETAT):
         if ($clean === '') {
             return '';
         }
-        $acronyms = ['PAI', 'PGSD', 'PGMI', 'PGPAUD', 'PAUD', 'PPKN', 'PKN', 'PJOK', 'DKV', 'TI', 'SI', 'RPL', 'SDM', 'IPS', 'IPA', 'MIPA', 'FKIP', 'FISIP', 'FEB', 'FT', 'FH', 'FK', 'S1', 'D3', 'D4', 'UIN', 'IAIN', 'STAIN', 'UNHAS', 'UGM', 'ITB', 'UI', 'UNPAD', 'UNDIP', 'UNAIR', 'ITS', 'UB', 'UM', 'UPI', 'UNNES', 'USU', 'UNSRI', 'UNAND', 'USK', 'UNM'];
+        $acronyms = ['AI', 'IT', 'IOT', 'NLP', 'CNN', 'SVM', 'KNN', 'ANN', 'LSTM', 'BERT', 'PAI', 'PGSD', 'PGMI', 'PGPAUD', 'PAUD', 'PPKN', 'PKN', 'PJOK', 'DKV', 'TI', 'SI', 'RPL', 'SDM', 'IPS', 'IPA', 'MIPA', 'FKIP', 'FISIP', 'FEB', 'FT', 'FH', 'FK', 'S1', 'D3', 'D4', 'UIN', 'UINAM', 'IAIN', 'STAIN', 'UMI', 'UNISMUH', 'STMIK', 'STIKES', 'STKIP', 'STIE', 'STAI', 'STISIP', 'POLIUPG', 'PNUP', 'POLTEKKES', 'UNHAS', 'UGM', 'ITB', 'UI', 'UII', 'UMY', 'UMS', 'UDINUS', 'BINUS', 'BSI', 'UNPAD', 'UNDIP', 'UNAIR', 'ITS', 'UB', 'UM', 'UPI', 'UNNES', 'UNY', 'UNJ', 'UNEJ', 'UNRAM', 'UNTAD', 'UHO', 'UNG', 'UNSRAT', 'UNPATTI', 'UNCEN', 'USU', 'UNSRI', 'UNAND', 'USK', 'UNM'];
         $smallWords = ['dan', 'di', 'ke', 'dari', 'pada', 'untuk', 'dalam', 'atas'];
         $words = explode(' ', $clean);
         $formatted = [];
         foreach ($words as $idx => $w) {
             $upper = mb_strtoupper($w, 'UTF-8');
             if (in_array($upper, $acronyms, true)) {
-                $formatted[] = $upper === 'PPKN' ? 'PPKn' : $upper;
+                $formatted[] = $upper === 'PPKN' ? 'PPKn' : ($upper === 'IOT' ? 'IoT' : $upper);
             } elseif ($idx > 0 && in_array(mb_strtolower($w, 'UTF-8'), $smallWords, true)) {
                 $formatted[] = mb_strtolower($w, 'UTF-8');
             } else {
@@ -8689,8 +9053,16 @@ ATURAN REVISI (SANGAT KETAT):
                     'layout' => \PhpOffice\PhpWord\Style\Table::LAYOUT_FIXED,
                 ]);
 
+                $totalWordTableChars = 0;
+                foreach ($rows as $rcMeasure) {
+                    $totalWordTableChars += mb_strlen(implode(' ', $rcMeasure), 'UTF-8');
+                }
+                $rowCountWord = count($rows);
+                $keepCompactWordTable = ($rowCountWord <= 8 && $totalWordTableChars <= 950);
+
                 foreach ($rows as $rIdx => $rowCells) {
                     $isHeader = ($rIdx === 0);
+                    $keepRowWithNext = $isHeader || ($keepCompactWordTable && $rIdx < ($rowCountWord - 1));
                     $tRow = $table->addRow(null, [
                         'tblHeader' => $isHeader,
                         'cantSplit' => true,
@@ -8723,7 +9095,7 @@ ATURAN REVISI (SANGAT KETAT):
                             $cell,
                             $cleanCell,
                             ['name' => 'Times New Roman', 'size' => $fontSize, 'bold' => $isHeader],
-                            ['alignment' => $align, 'lineHeight' => 1.1, 'spaceBefore' => 0, 'spaceAfter' => 0, 'keepNext' => $isHeader, 'indentation' => ['firstLine' => 0]]
+                            ['alignment' => $align, 'lineHeight' => 1.1, 'spaceBefore' => 0, 'spaceAfter' => 0, 'keepNext' => $keepRowWithNext, 'indentation' => ['firstLine' => 0]]
                         );
                     }
                 }
@@ -8757,25 +9129,33 @@ ATURAN REVISI (SANGAT KETAT):
             if ($isFlowchart) {
                 $cleanNodes = $this->extractCleanFlowchartNodes($rawCode, $codeLines);
                 $isFramework = $this->detectIsFrameworkDiagram((string) $htmlContent, $rawCode, (string) $currentFigureCaption, $cleanNodes);
-                $caption = !empty($currentFigureCaption) ? $currentFigureCaption : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Berpikir Penelitian' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian');
+                $prodiIsAnsiWord = $project instanceof Project
+                    ? self::isEngineeringOrItFlowchartDomain((string) $project->prodi, (string) $project->judul, (string) $project->metode_penelitian)
+                    : true;
+                $useAnsiWord = !$isFramework && $this->isTrueSystemOrAlgorithmFlowchart($cleanNodes, (string) $currentFigureCaption, $prodiIsAnsiWord);
+                $caption = !empty($currentFigureCaption)
+                    ? self::normalizeConciseFigureCaption($currentFigureCaption)
+                    : ($isFramework ? 'Gambar 2.1 Bagan Kerangka Pemikiran Penelitian' : ($useAnsiWord ? 'Gambar 3.1 Flowchart Alur Kerja Sistem' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian'));
                 $currentFigureCaption = '';
 
                 if (!empty($cleanNodes)) {
                     {
-                        $prodiIsAnsiWord = $project instanceof Project
-                            ? self::isEngineeringOrItFlowchartDomain((string) $project->prodi, (string) $project->judul, (string) $project->metode_penelitian)
-                            : true;
-                        $useAnsiWord = !$isFramework && $this->isTrueSystemOrAlgorithmFlowchart($cleanNodes, (string) $caption, $prodiIsAnsiWord);
                         if (!$isFramework && !$useAnsiWord && str_contains($caption, '(Flowchart)')) {
                             $caption = str_replace('Diagram Alur (Flowchart)', 'Bagan Alur', $caption);
                         }
                         $pngfc = $this->buildFlowchartWordPng($cleanNodes, $isFramework, $useAnsiWord);
                         if ($pngfc && file_exists($pngfc['path'])) {
                             $this->docxTempFiles[] = $pngfc['path'];
-                            $section->addImage($pngfc['path'], [
+                            $imgRun = $section->addTextRun([
+                                'alignment' => Jc::CENTER,
+                                'spaceBefore' => 80,
+                                'spaceAfter' => 40,
+                                'keepNext' => true,
+                                'indentation' => ['firstLine' => 0],
+                            ]);
+                            $imgRun->addImage($pngfc['path'], [
                                 'width' => $pngfc['width'],
                                 'height' => $pngfc['height'],
-                                'alignment' => Jc::CENTER,
                             ]);
                         } else {
                             $placeholder = '[[FLOWCHART_VML_' . count($this->docxFlowchartVmlMap) . ']]';
@@ -8802,12 +9182,9 @@ ATURAN REVISI (SANGAT KETAT):
             $cleanLine = trim(self::safeStripHtmlTags($line));
 
             // Simpan atau tangkap caption tabel
-            if (preg_match('/^(?:\*{1,2})?Tabel\s+\d+\.\d+[\w\.\-]*\s*(.*?)(?:\*{1,2})?$/i', $cleanLine)) {
-                $cleanCap = trim(preg_replace('/^(\*{1,2})+|(\*{1,2})+$/', '', $cleanLine));
-                if (mb_strlen($cleanCap) <= 130 && !preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan/i', $cleanCap)) {
-                    $currentTableCaption = $cleanCap;
-                    continue;
-                }
+            if (preg_match('/^(?:\*{1,2})?Tabel\s+\d+\.\d+/i', $cleanLine) && self::isActualTableCaptionLine($cleanLine)) {
+                $currentTableCaption = trim(preg_replace('/^(\*{1,2})+|(\*{1,2})+$/', '', $cleanLine));
+                continue;
             }
 
             // Handle Code Blocks / Flowcharts
@@ -8881,9 +9258,9 @@ ATURAN REVISI (SANGAT KETAT):
             elseif (preg_match('/^(\d+\.\d+[\s\.:\-\)][^\n]+)/i', $headingCheck, $m2) || (mb_strlen($headingCheck) <= 115 && preg_match('/^((?:[A-Z]|I|II|III|IV|V|VI|VII|VIII|IX|X)\.\s+[A-ZÀ-Ÿ][^\n]+)$/u', $headingCheck, $ma))) {
                 $section->addTitle($headingCheck, 2);
             }
-            // Judul Gambar / Bagan (Disimpan untuk diletakkan di BAWAH diagram flowchart)
-            elseif (preg_match('/^(?:Gambar|Bagan)\s+\d+\.\d+/i', $headingCheck) && mb_strlen($headingCheck) <= 130 && !preg_match('/menunjukkan bahwa|dapat dilihat|memperlihatkan/i', $headingCheck)) {
-                $currentFigureCaption = $headingCheck;
+            // Judul Gambar / Bagan (Disimpan & diringkas untuk diletakkan satu kali di BAWAH diagram flowchart)
+            elseif (preg_match('/^(?:Gambar|Bagan)\s+\d+\.\d+/i', $headingCheck) && self::isActualFigureCaptionLine($headingCheck)) {
+                $currentFigureCaption = self::normalizeConciseFigureCaption($headingCheck);
             }
             // Poin bernomor atau berhuruf kecil: 1. 2. atau a. b.
             elseif (preg_match('/^(?:\d+|[a-z])[\.\)]\s+/i', $unmarked)) {
@@ -9216,7 +9593,8 @@ ATURAN REVISI (SANGAT KETAT):
             $unitId = !empty($ms[2]) ? $ms[2] : 'responden';
             $samplePhraseId = " dengan melibatkan {$ms[1]} {$unitId}";
             $enUnit = $unitMap[strtolower($unitId)] ?? 'respondents';
-            $samplePhraseEn = " involving {$ms[1]} {$enUnit}";
+            $enNumVal = (string) preg_replace('/\b(\d{1,3})\.(\d{3})\b/', '$1,$2', (string) $ms[1]);
+            $samplePhraseEn = " involving {$enNumVal} {$enUnit}";
         } elseif ($srcSample !== '' && preg_match_all('/\b(\d{1,3}(?:\.\d{3})+|\d{2,5})\s+(komentar|responden|sampel|dokumen|data|citra|siswa|mahasiswa|pasien|karyawan|informan|observasi)\b/i', $srcSample, $allMs, PREG_OFFSET_CAPTURE)) {
             foreach ($allMs[0] as $k => $fullMatch) {
                 $offset = $fullMatch[1];
@@ -9229,7 +9607,8 @@ ATURAN REVISI (SANGAT KETAT):
                 $unitId = $allMs[2][$k][0];
                 $samplePhraseId = " dengan melibatkan {$numVal} {$unitId}";
                 $enUnit = $unitMap[strtolower($unitId)] ?? 'samples';
-                $samplePhraseEn = " involving {$numVal} {$enUnit}";
+                $enNumVal = (string) preg_replace('/\b(\d{1,3})\.(\d{3})\b/', '$1,$2', (string) $numVal);
+                $samplePhraseEn = " involving {$enNumVal} {$enUnit}";
                 break;
             }
         }

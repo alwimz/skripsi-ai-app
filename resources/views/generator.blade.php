@@ -3695,9 +3695,180 @@
             return hasRelation && hasMathTokens;
         }
 
+        function isActualFigureCaptionLineJs(line) {
+            const clean = String(line || '').replace(/<[^>]+>/g, '').replace(/^(?:\*{1,2})+|(?:\*{1,2})+$/g, '').trim();
+            if (!clean || clean.length > 280) return false;
+            const m = clean.match(/^(?:Gambar|Bagan)\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.+)$/i);
+            if (!m) return false;
+            const tail = m[2].trim();
+            if (!tail) return false;
+            if (/^(?:(?:di\s+atas|di\s+bawah|berikut|tersebut)\s+)?(?:menunjukkan|memperlihatkan|menyajikan|menggambarkan|mengilustrasikan|menjelaskan|menerangkan|mendeskripsikan|merupakan|adalah|menampilkan|terlihat|dapat\s+dilihat)\b/i.test(tail)) {
+                return false;
+            }
+            if (/\b(?:menunjukkan\s+bahwa|dapat\s+dilihat\s+pada|memperlihatkan\s+(?:alur|bahwa)|sebagaimana\s+ditunjukkan)\b/i.test(tail)) {
+                return false;
+            }
+            return true;
+        }
+
+        function isActualTableCaptionLineJs(line) {
+            const clean = String(line || '').replace(/<[^>]+>/g, '').replace(/^(?:\*{1,2})+|(?:\*{1,2})+$/g, '').trim();
+            if (!clean || clean.length > 160) return false;
+            const m = clean.match(/^Tabel\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.+)$/i);
+            if (!m) return false;
+            const tail = m[2].trim();
+            if (!tail) return false;
+            if (/^(?:(?:di\s+atas|di\s+bawah|berikut|tersebut)\s+)?(?:menunjukkan|memperlihatkan|menyajikan|mengindikasikan|membuktikan|menjelaskan|menerangkan|merangkum|memuat|merupakan|adalah|terlihat|dapat\s+dilihat)\b/i.test(tail)) {
+                return false;
+            }
+            if (/\b(?:menunjukkan\s+bahwa|dapat\s+dilihat|berdasarkan\s+tabel|terlihat\s+pada|memperlihatkan\s+bahwa)\b/i.test(tail)) {
+                return false;
+            }
+            return true;
+        }
+
+        function normalizeConciseFigureCaptionJs(rawCaption) {
+            const clean = String(rawCaption || '').replace(/<[^>]+>/g, '').replace(/^(?:\*{1,2})+|(?:\*{1,2})+$/g, '').trim().replace(/\.+\s*$/, '');
+            const m = clean.match(/^(?:Gambar|Bagan)\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.+)$/i);
+            if (!m) return clean;
+            const num = m[1].trim();
+            let title = m[2].replace(/^[:\-\s]+/, '').replace(/[\u2018\u2019\u201C\u201D"']+/g, '').trim();
+
+            const mCore = title.match(/^(.{10,70}?)\s+(?:pada|untuk|dalam)\s+(?:Pengembangan|Perancangan|Rancang\s+Bangun|Analisis|Implementasi|Penerapan|Evaluasi|Optimasi|Klasifikasi|Prediksi|Deteksi|Sistem\s+Informasi|Aplikasi|Pengaruh|Hubungan|Studi\s+Kasus|Penelitian)\b.+$/i);
+            if (mCore) {
+                title = mCore[1].trim();
+            }
+            if (title.length > 72) {
+                const mStd = title.match(/^((?:Flowchart|Diagram\s+Alur(?:\s*\(Flowchart\))?|Bagan\s+Alur)\s+(?:Kerja\s+)?(?:Sistem(?:\s+[A-Za-z]+){0,2}|Prosedur\s+Penelitian(?:\s+[A-Za-z]+){0,2})|Bagan\s+Kerangka\s+(?:Pemikiran|Berpikir|Konseptual)(?:\s+Penelitian)?)\b/i);
+                if (mStd) {
+                    title = mStd[1].trim();
+                } else {
+                    const mCut = title.match(/^(.{16,68}?)\s+(?:terhadap|menggunakan|dengan\s+(?:algoritma|metode|pendekatan)|berbasis|studi\s+kasus|di\s+(?:pt|cv|rs|rsud|puskesmas|universitas|sekolah|sma|smk|smp|sd|kabupaten|kota))\b/i);
+                    if (mCut) title = mCut[1].trim();
+                }
+            }
+            return `Gambar ${num} ${title}`;
+        }
+
+        function normalizeChapterCaptionsAndTablesJs(rawText) {
+            if (!rawText || !String(rawText).trim()) return rawText || '';
+            let out = String(rawText).replace(/\r\n?/g, '\n').split('\n');
+
+            // 1. Normalisasi caption Gambar & konsolidasi sebelum/sesudah blok ``` agar tidak pernah dobel atas-bawah
+            let inCode = false;
+            let openIdx = null;
+            const fences = [];
+            for (let i = 0; i < out.length; i++) {
+                const t = out[i].trim();
+                if (t.startsWith('```')) {
+                    if (!inCode) {
+                        inCode = true;
+                        openIdx = i;
+                    } else {
+                        inCode = false;
+                        if (openIdx !== null) fences.push([openIdx, i]);
+                        openIdx = null;
+                    }
+                    continue;
+                }
+                if (!inCode && isActualFigureCaptionLineJs(t)) {
+                    out[i] = normalizeConciseFigureCaptionJs(t);
+                }
+            }
+
+            fences.forEach(([fOpen, fClose]) => {
+                let beforeIdx = null;
+                for (let b = fOpen - 1; b >= Math.max(0, fOpen - 3); b--) {
+                    const bt = out[b].trim();
+                    if (!bt) continue;
+                    if (isActualFigureCaptionLineJs(bt)) beforeIdx = b;
+                    break;
+                }
+                let afterIdx = null;
+                for (let a = fClose + 1; a <= Math.min(out.length - 1, fClose + 3); a++) {
+                    const at = out[a].trim();
+                    if (!at) continue;
+                    if (isActualFigureCaptionLineJs(at)) afterIdx = a;
+                    break;
+                }
+                if (beforeIdx !== null && afterIdx !== null) {
+                    const capB = normalizeConciseFigureCaptionJs(out[beforeIdx]);
+                    const capA = normalizeConciseFigureCaptionJs(out[afterIdx]);
+                    out[beforeIdx] = (/Prosedur Penelitian/i.test(capB) && !/Prosedur Penelitian/i.test(capA)) ? capA : capB;
+                    out[afterIdx] = '';
+                } else if (beforeIdx === null && afterIdx !== null) {
+                    const capA = normalizeConciseFigureCaptionJs(out[afterIdx]);
+                    out[afterIdx] = '';
+                    out[fOpen] = capA + '\n' + out[fOpen];
+                }
+            });
+            out = out.join('\n').split('\n');
+
+            // 2. Urutkan ulang nomor Tabel X.Y duplikat dalam bab yang sama (mis. dua Tabel 3.3 -> 3.3, 3.4, 3.5)
+            inCode = false;
+            const chapTables = {};
+            for (let i = 0; i < out.length; i++) {
+                const t = out[i].trim();
+                if (t.startsWith('```')) { inCode = !inCode; continue; }
+                if (inCode || !isActualTableCaptionLineJs(t)) continue;
+                let followedByTable = false;
+                let endTbl = i;
+                for (let j = i + 1; j < Math.min(out.length, i + 5); j++) {
+                    const jt = out[j].trim();
+                    if (!jt) continue;
+                    if (jt.startsWith('|') && (jt.match(/\|/g) || []).length >= 2) {
+                        followedByTable = true;
+                        endTbl = j;
+                        while (endTbl + 1 < out.length) {
+                            const nt = out[endTbl + 1].trim();
+                            if (nt && nt.startsWith('|') && (nt.match(/\|/g) || []).length >= 2) endTbl++;
+                            else break;
+                        }
+                    }
+                    break;
+                }
+                const mt = followedByTable ? t.match(/^(?:\*{1,2})?Tabel\s+((\d+)\.(\d+))\b/i) : null;
+                if (mt) {
+                    const cp = mt[2];
+                    if (!chapTables[cp]) chapTables[cp] = [];
+                    chapTables[cp].push({ line: i, endTbl, oldNum: mt[1] });
+                }
+            }
+
+            Object.keys(chapTables).forEach((cp) => {
+                const list = chapTables[cp];
+                const oldNums = list.map((x) => x.oldNum);
+                if (oldNums.length <= 1 || new Set(oldNums).size === oldNums.length) return;
+                list.forEach((tInfo, idx) => {
+                    const expected = `${cp}.${idx + 1}`;
+                    if (expected === tInfo.oldNum) return;
+                    const escOld = tInfo.oldNum.replace(/\./g, '\\.');
+                    out[tInfo.line] = out[tInfo.line].replace(new RegExp(`^((?:\\*{1,2})?Tabel\\s+)${escOld}\\b`, 'i'), `$1${expected}`);
+                    const rxProse = new RegExp(`\\bTabel\\s+${escOld}\\b`, 'g');
+                    for (let p = tInfo.line - 1; p >= Math.max(0, tInfo.line - 3); p--) {
+                        const pt = out[p].trim();
+                        if (!pt) continue;
+                        if (pt.startsWith('|') || pt.startsWith('#') || pt.startsWith('```') || isActualTableCaptionLineJs(pt)) break;
+                        out[p] = out[p].replace(rxProse, `Tabel ${expected}`);
+                        break;
+                    }
+                    for (let a = tInfo.endTbl + 1; a <= Math.min(out.length - 1, tInfo.endTbl + 3); a++) {
+                        const at = out[a].trim();
+                        if (!at || /^(?:\*{1,2}|_)?Sumber\s*:/i.test(at)) continue;
+                        if (at.startsWith('|') || at.startsWith('#') || at.startsWith('```') || isActualTableCaptionLineJs(at)) break;
+                        out[a] = out[a].replace(rxProse, `Tabel ${expected}`);
+                        break;
+                    }
+                });
+            });
+
+            return out.join('\n');
+        }
+
         function markdownToAcademicHtml(mdText, isDaftarPustaka = false) {
             if (!mdText || !mdText.trim()) return '';
-            const lines = mdText.replace(/\r\n/g, '\n').split('\n');
+            const normalizedMd = isDaftarPustaka ? mdText : normalizeChapterCaptionsAndTablesJs(mdText);
+            const lines = normalizedMd.replace(/\r\n/g, '\n').split('\n');
             let html = '';
             let inUl = false;
             let inOl = false;
@@ -3820,9 +3991,13 @@
                         const isExplicitFlowchartCap = /\b[34]\.\d+\b|flowchart|diagram\s+alur|bagan\s+alur|prosedur\s+(?:penelitian|pengembangan|kerja|eksperimen)|tahapan\s+penelitian/i.test(capStr);
                         const isExplicitFrameworkCap = /\b2\.\d+\b|kerangka\s+(?:berpikir|pemikiran|konseptual|teori)/i.test(capStr);
                         const isFrameworkHint = isExplicitFlowchartCap ? false : (isExplicitFrameworkCap || isBab2Context);
-                        const figCap = pendingFigureCaption
-                            ? `<p class="academic-caption" style="text-indent:0; font-weight:700; text-align:center; margin:6pt 0 14pt; font-size:11pt; color:#000000;">${pendingFigureCaption}</p>`
-                            : '';
+                        const defaultFigLabel = isFrameworkHint
+                            ? 'Gambar 2.1 Bagan Kerangka Pemikiran Penelitian'
+                            : ((typeof IS_ANSI_FLOWCHART_PRODI !== 'undefined' && IS_ANSI_FLOWCHART_PRODI && !/penyusunan\s+laporan|studi\s+literatur/i.test(codeBuffer))
+                                ? 'Gambar 3.1 Flowchart Alur Kerja Sistem'
+                                : 'Gambar 3.1 Bagan Alur Prosedur Penelitian');
+                        const finalCapText = pendingFigureCaption || formatInlineMarkdown(defaultFigLabel);
+                        const figCap = `<p class="academic-caption" style="text-indent:0; font-weight:700; text-align:center; margin:6pt 0 14pt; font-size:11pt; color:#000000;">${finalCapText}</p>`;
                         pendingFigureCaption = '';
                         html += renderAcademicDiagramHtml(codeBuffer.trim(), isFrameworkHint, figCap);
                         inCode = false;
@@ -3911,14 +4086,14 @@
                     flushLists();
                     flushTable();
                     html += `<p style="text-indent:0; font-style:italic; font-size:10pt; margin:-8px 0 12px; color:#334155;">${formatInlineMarkdown(normLine)}</p>`;
-                } else if (/^Tabel\s+\d+\.\d+/i.test(normLine) && normLine.length <= 130 && !/menunjukkan bahwa|dapat dilihat|memperlihatkan/i.test(normLine)) {
+                } else if (/^Tabel\s+\d+\.\d+/i.test(normLine) && isActualTableCaptionLineJs(normLine)) {
                     flushLists();
                     flushTable();
                     pendingTableCaption = `<p class="academic-caption" style="text-indent:0; font-weight:700; text-align:left; margin:12px 0 4px; font-size:11pt; color:#000000;">${formatInlineMarkdown(normLine)}</p>`;
-                } else if (/^(?:Gambar|Bagan)\s+\d+\.\d+/i.test(normLine) && normLine.length <= 130 && !/menunjukkan bahwa|dapat dilihat|memperlihatkan/i.test(normLine)) {
+                } else if (/^(?:Gambar|Bagan)\s+\d+\.\d+/i.test(normLine) && isActualFigureCaptionLineJs(normLine)) {
                     flushLists();
                     flushTable();
-                    pendingFigureCaption = formatInlineMarkdown(normLine);
+                    pendingFigureCaption = formatInlineMarkdown(normalizeConciseFigureCaptionJs(normLine));
                 } else if (isStandaloneFormula(normLine)) {
                     flushLists();
                     html += `<p class="academic-formula" style="text-align:center !important; text-indent:0 !important; font-family:'Times New Roman', serif; font-size:12.5pt; margin:16px 0; padding:4px 8px; font-style:normal; line-height:1.6; color:#0f172a;">${formatInlineMarkdown(normLine)}</p>`;
@@ -4900,6 +5075,7 @@
 
         function extractTablesForDocument(existingPageMap) {
             const list = [];
+            const seen = new Set();
             const pageMap = existingPageMap || computeDocumentPagination();
             const chapters = [
                 { key: 'bab1', num: 1 },
@@ -4911,10 +5087,11 @@
 
             chapters.forEach(ch => {
                 if (!allowBab45 && (ch.key === 'bab4' || ch.key === 'bab5')) return;
-                const text = (chapterContents[ch.key] || '').trim();
+                const rawText = (chapterContents[ch.key] || '').trim();
                 const chInfo = pageMap[ch.key];
-                if (!text || !chInfo || chInfo.pageCount === 0) return;
+                if (!rawText || !chInfo || chInfo.pageCount === 0) return;
 
+                const text = normalizeChapterCaptionsAndTablesJs(rawText);
                 const lines = text.split('\n');
                 let inCode = false;
 
@@ -4924,16 +5101,14 @@
                         inCode = !inCode;
                         return;
                     }
-                    if (inCode) return;
+                    if (inCode || !isActualTableCaptionLineJs(trimmed)) return;
 
-                    const capMatch = trimmed.match(/^(?:\*{1,2}|<strong[^>]*>)?Tabel\s+(\d+\.\d+[\w\.\-]*)\s*[:\-\s]*(.*?)(?:\*{1,2}|<\/strong>)?$/i);
+                    const capMatch = trimmed.replace(/<[^>]+>/g, '').replace(/^(?:\*{1,2})+|(?:\*{1,2})+$/g, '').trim().match(/^Tabel\s+(\d+\.\d+[\w.\-]*)\s*[:\-\s]*(.*)$/i);
                     if (capMatch) {
-                        const rawTitle = capMatch[2].replace(/^[:\-\s]+/, '').trim();
-                        // Abaikan jika ini kalimat pembahasan/analisis teks di dalam paragraf
-                        if (rawTitle.length > 80 || /memperlihatkan|menunjukkan|dapat dilihat|mengindikasikan|menyajikan|mereduksi|berkontribusi|berdasarkan tabel|terlihat pada|membuktikan|menjelaskan|menerangkan|diperoleh|dihasilkan/i.test(rawTitle)) {
-                            return;
-                        }
                         const num = capMatch[1];
+                        if (seen.has(num)) return;
+                        seen.add(num);
+                        const rawTitle = capMatch[2].replace(/^[:\-\s]+/, '').trim();
                         const title = rawTitle || `Tabel ${num}`;
                         const fallbackPg = chInfo.startPage + Math.floor((lIdx / Math.max(1, lines.length)) * chInfo.pageCount);
                         const exactPage = findPageNumberInChapterPages(chInfo, `Tabel ${num}`, fallbackPg);
@@ -4947,6 +5122,7 @@
 
         function extractFiguresForDocument(existingPageMap) {
             const list = [];
+            const seen = new Set();
             const pageMap = existingPageMap || computeDocumentPagination();
             const chapters = [
                 { key: 'bab1', num: 1 },
@@ -4958,33 +5134,50 @@
 
             chapters.forEach(ch => {
                 if (!allowBab45 && (ch.key === 'bab4' || ch.key === 'bab5')) return;
-                const text = (chapterContents[ch.key] || '').trim();
+                const rawText = (chapterContents[ch.key] || '').trim();
                 const chInfo = pageMap[ch.key];
-                if (!text || !chInfo || chInfo.pageCount === 0) return;
+                if (!rawText || !chInfo || chInfo.pageCount === 0) return;
 
-                if (ch.key === 'bab2' && (text.includes('Kerangka') || text.includes('kerangka') || text.includes('-->') || text.includes('```'))) {
-                    const exactPg = findPageNumberInChapterPages(chInfo, 'Gambar 2.1', chInfo.endPage);
-                    list.push({ num: '2.1', title: 'Gambar 2.1 Bagan Kerangka Pemikiran Penelitian', page: exactPg });
-                }
-
-                if (ch.key === 'bab3' && (text.includes('Flowchart') || text.includes('flowchart') || text.includes('Alur') || text.includes('-->') || text.includes('```'))) {
-                    const exactPg = findPageNumberInChapterPages(chInfo, 'Gambar 3.1', chInfo.startPage + Math.min(2, chInfo.pageCount - 1));
-                    list.push({ num: '3.1', title: 'Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian', page: exactPg });
-                }
-
+                const text = normalizeChapterCaptionsAndTablesJs(rawText);
                 const lines = text.split('\n');
+                let inCode = false;
+                let foundExplicitInChapter = false;
+
                 lines.forEach((line, lIdx) => {
-                    const m = line.trim().match(/^Gambar\s+(\d+\.\d+[\w\.\-]*)\s*(.*)$/i);
+                    const trimmed = line.trim();
+                    if (trimmed.startsWith('```')) {
+                        inCode = !inCode;
+                        return;
+                    }
+                    if (inCode || !isActualFigureCaptionLineJs(trimmed)) return;
+
+                    const concise = normalizeConciseFigureCaptionJs(trimmed);
+                    const m = concise.match(/^Gambar\s+(\d+\.\d+[\w.\-]*)\s*(.*)$/i);
                     if (m) {
                         const num = m[1];
-                        if (num !== '2.1' && num !== '3.1') {
-                            const title = m[2].replace(/^[:\-\s]+/, '').trim() || `Gambar ${num}`;
-                            const fallbackPg = chInfo.startPage + Math.floor((lIdx / Math.max(1, lines.length)) * chInfo.pageCount);
-                            const exactPg = findPageNumberInChapterPages(chInfo, `Gambar ${num}`, fallbackPg);
-                            list.push({ num: num, title: `Gambar ${num} ${title}`, page: exactPg });
-                        }
+                        if (seen.has(num)) return;
+                        seen.add(num);
+                        foundExplicitInChapter = true;
+                        const title = m[2].replace(/^[:\-\s]+/, '').trim() || `Gambar ${num}`;
+                        const fallbackPg = chInfo.startPage + Math.floor((lIdx / Math.max(1, lines.length)) * chInfo.pageCount);
+                        const exactPg = findPageNumberInChapterPages(chInfo, `Gambar ${num}`, fallbackPg);
+                        list.push({ num: num, title: `Gambar ${num} ${title}`, page: exactPg });
                     }
                 });
+
+                if (!foundExplicitInChapter && text.includes('```')) {
+                    if (ch.key === 'bab2' && !seen.has('2.1')) {
+                        seen.add('2.1');
+                        const exactPg = findPageNumberInChapterPages(chInfo, 'Gambar 2.1', chInfo.endPage);
+                        list.push({ num: '2.1', title: 'Gambar 2.1 Bagan Kerangka Pemikiran Penelitian', page: exactPg });
+                    } else if (ch.key === 'bab3' && !seen.has('3.1')) {
+                        seen.add('3.1');
+                        const isSysFlow = (typeof IS_ANSI_FLOWCHART_PRODI !== 'undefined' && IS_ANSI_FLOWCHART_PRODI && !/penyusunan\s+laporan|studi\s+literatur/i.test(text));
+                        const defaultBab3Title = isSysFlow ? 'Gambar 3.1 Flowchart Alur Kerja Sistem' : 'Gambar 3.1 Bagan Alur Prosedur Penelitian';
+                        const exactPg = findPageNumberInChapterPages(chInfo, 'Gambar 3.1', chInfo.startPage + Math.min(2, chInfo.pageCount - 1));
+                        list.push({ num: '3.1', title: defaultBab3Title, page: exactPg });
+                    }
+                }
             });
 
             return list;
@@ -5233,7 +5426,7 @@
                 </p>
 
                 <div style="margin-top: 40px; float: right; width: 220px; text-align: center; font-size: 11pt;">
-                    <div>${escapeHtml(kampus)}, ${tahun}</div>
+                    <div>${projectMeta.kota ? escapeHtml(projectMeta.kota) + ', ' : ''}${tahun}</div>
                     <div style="margin-top: 4px;">Yang membuat pernyataan,</div>
                     <div style="margin-top: 14px; font-size: 9pt; color: #94a3b8; border: 1px dashed #cbd5e1; padding: 6px; border-radius: 4px; display: inline-block;">Materai Rp 10.000</div>
                     <div style="height: 48px;"></div>
@@ -5337,7 +5530,8 @@
                         let sampEn = '';
                         if (mSampFinal) {
                             const u = (mSampFinal[2] || 'responden').toLowerCase();
-                            sampEn = ` involving ${mSampFinal[1]} ${unitEnMap[u] || 'respondents'}`;
+                            const enNum = String(mSampFinal[1]).replace(/\b(\d{1,3})\.(\d{3})\b/g, '$1,$2');
+                            sampEn = ` involving ${enNum} ${unitEnMap[u] || 'respondents'}`;
                         } else {
                             const reGen = /\b(\d{1,3}(?:\.\d{3})+|\d{2,5})\s+(komentar|responden|sampel|dokumen|data|citra|siswa|mahasiswa|pasien|karyawan|informan|observasi)\b/gi;
                             let gm;
@@ -5345,7 +5539,8 @@
                                 const prevCtx = srcS.slice(Math.max(0, gm.index - 50), gm.index);
                                 const nextCtx = srcS.slice(gm.index + gm[0].length, gm.index + gm[0].length + 25);
                                 if (/populasi|jumlah\s+(?:siswa|mahasiswa|guru|karyawan)\s+sebanyak|perayapan\s+awal|pengumpulan\s+awal|data\s+mentah/i.test(prevCtx) || /^\s*mentah\b/i.test(nextCtx)) continue;
-                                sampEn = ` involving ${gm[1]} ${unitEnMap[gm[2].toLowerCase()] || 'samples'}`;
+                                const enNum = String(gm[1]).replace(/\b(\d{1,3})\.(\d{3})\b/g, '$1,$2');
+                                sampEn = ` involving ${enNum} ${unitEnMap[gm[2].toLowerCase()] || 'samples'}`;
                                 break;
                             }
                         }

@@ -459,6 +459,7 @@ class AuditUpgradesTest extends TestCase
                     }
                 }
                 $this->assertNotSame('', $mainScript);
+                $overlongJsSample = "Gambar 3.1 Flowchart Alur Kerja Sistem pada {$itTitle}\n```\n[Mulai]\n↓\n[Input Data CSV]\n↓\n[Format Valid?]\n↓\n[Output Klasifikasi]\n↓\n[Selesai]\n```";
                 $harness = "const mockEl = () => ({ style:{}, dataset:{}, classList:{add:()=>{},remove:()=>{},toggle:()=>{},contains:()=>false}, appendChild:()=>{}, remove:()=>{}, scrollTo:()=>{}, focus:()=>{}, blur:()=>{}, click:()=>{}, getAttribute:()=>'test', setAttribute:()=>{}, addEventListener:()=>{}, querySelector:()=>null, querySelectorAll:()=>[], getBoundingClientRect:()=>({height:0,width:0}), value:'', textContent:'', innerHTML:'', checked:false });\n"
                     . "const window = { addEventListener:()=>{}, location:{href:''}, scrollTo:()=>{} };\n"
                     . "const document = { getElementById:()=>mockEl(), querySelector:()=>mockEl(), querySelectorAll:()=>[], addEventListener:()=>{}, createElement:()=>mockEl(), body:mockEl() };\n"
@@ -470,7 +471,10 @@ class AuditUpgradesTest extends TestCase
                     . "const citHtml = formatInlineMarkdown('Menurut Nasution dan Sriani (2026), penelitian (Nasution & Sriani, 2026; Yusra & Putri, 2026) valid.');\n"
                     . "const bab3Html = markdownToAcademicHtml(" . json_encode((string) $project->bab3_content) . ");\n"
                     . "const bab2Html = markdownToAcademicHtml(" . json_encode((string) $project->bab2_content) . ");\n"
-                    . "console.log(JSON.stringify({ citHtml, bab3HasPolygon: bab3Html.includes('<polygon'), bab3HasCapsule: /rx=\"1[4-9]|2[0-9]\"/.test(bab3Html), bab2RectCount: (bab2Html.match(/<rect /g) || []).length, bab2HasEllipsis: bab2Html.includes('...') }));\n"
+                    . "const overlongHtml = markdownToAcademicHtml(" . json_encode($overlongJsSample) . ");\n"
+                    . "chapterContents.bab3 = " . json_encode($overlongJsSample) . ";\n"
+                    . "const dgList = extractFiguresForDocument({ bab1:{startPage:1,endPage:6,pageCount:6}, bab2:{startPage:7,endPage:18,pageCount:12}, bab3:{startPage:19,endPage:30,pageCount:12}, bab4:{startPage:31,endPage:45,pageCount:15}, bab5:{startPage:46,endPage:49,pageCount:4} });\n"
+                    . "console.log(JSON.stringify({ citHtml, bab3HasPolygon: bab3Html.includes('<polygon'), bab3HasCapsule: /rx=\"1[4-9]|2[0-9]\"/.test(bab3Html), bab2RectCount: (bab2Html.match(/<rect /g) || []).length, bab2HasEllipsis: bab2Html.includes('...'), overlongCapCount: (overlongHtml.match(/Gambar 3\.1 Flowchart Alur Kerja Sistem/g) || []).length, overlongHasLong: overlongHtml.includes('pada Pengembangan'), dgTitles: dgList.map(x => x.title) }));\n"
                     . "process.exit(0);\n";
 
                 $tmpHarness = sys_get_temp_dir() . '/skripsi_preview_harness_' . uniqid() . '.js';
@@ -492,6 +496,10 @@ class AuditUpgradesTest extends TestCase
                 $this->assertTrue($resObj['bab3HasCapsule'], 'Web Preview Gambar 3.1 Flowchart Sistem harus merender kapsul oval MULAI/SELESAI!');
                 $this->assertSame(6, $resObj['bab2RectCount']);
                 $this->assertFalse($resObj['bab2HasEllipsis'], 'Bagan Kerangka Pemikiran Gambar 2.1 DILARANG memotong teks dengan elipsis (...)!');
+                $this->assertSame(1, $resObj['overlongCapCount'], 'Web Preview harus menampilkan tepat 1 caption ringkas di bawah Gambar 3.1!');
+                $this->assertFalse($resObj['overlongHasLong'], 'Web Preview tidak boleh membocorkan judul skripsi panjang pada caption Gambar 3.1!');
+                $this->assertContains('Gambar 3.1 Flowchart Alur Kerja Sistem', $resObj['dgTitles']);
+                $this->assertNotContains('Gambar 3.1 Diagram Alur (Flowchart) Prosedur Penelitian', $resObj['dgTitles']);
             }
         }
 
@@ -507,5 +515,93 @@ class AuditUpgradesTest extends TestCase
         $pdfTblHtml = $refPdfFmt->invoke($ctrl, (string) $project->bab2_content, $itTitle);
         $this->assertStringContainsString('border:0.75pt solid #000000', $pdfTblHtml);
         $this->assertStringContainsString('border:0.65pt solid #000000', $pdfTblHtml);
+
+        // 9. Verifikasi regresi:
+        //    - Caption Gambar 3.1 sepanjang 190 karakter diringkas menjadi "Gambar 3.1 Flowchart Alur Kerja Sistem",
+        //      muncul HANYA SATU KALI di bawah diagram, dan TIDAK PERNAH jatuh ke hardcode "Bagan Alur Prosedur Penelitian"!
+        //    - Nomor Tabel 3.3 yang duplikat di Bab III otomatis diurutkan ulang menjadi Tabel 3.3, Tabel 3.4, Tabel 3.5!
+        //    - Akronim "AI Universitas" tetap kapital ("AI", bukan "Ai") & ABSTRACT Inggris menulis "3,000 comments"!
+        $overlongBab3 = "3.1 Desain Penelitian dan Flowchart Alur Kerja Sistem\n\n"
+            . "Gambar 3.1 Flowchart Alur Kerja Sistem pada {$itTitle}\n"
+            . "```\n[Mulai]\n↓\n[Input Data Teks / Unggah Berkas CSV pada Antarmuka Sistem]\n↓\n[Format Berkas dan Data Masukan Valid?]\n↓\n[Pra-Pemrosesan Teks Otomatis]\n↓\n[Output Label Kategori Kelas pada Aplikasi Web]\n↓\n[Selesai]\n```\n\n"
+            . "Tabel 3.1 Skema Kategori Kelas\n| Kelas | Kriteria |\n|---|---|\n| Pujian | Apresiasi positif |\n\n"
+            . "Tabel 3.2 Spesifikasi Pra-Pemrosesan\n| Tahap | Aturan |\n|---|---|\n| Case Folding | Huruf kecil |\n\n"
+            . "Tabel 3.3 Pembagian Data\n| Kelas | Jumlah |\n|---|---|\n| Pujian | 800 |\n\n"
+            . "Struktur matriks evaluasi disajikan pada Tabel 3.3.\n\n"
+            . "Tabel 3.3 Struktur Matriks Confusion Matrix\n| Aktual | Prediksi |\n|---|---|\n| TP | FP |\n\n"
+            . "Skenario pengujian disajikan pada Tabel 3.4.\n\n"
+            . "Tabel 3.4 Rancangan Pengujian Black-Box\n| Fitur | Hasil |\n|---|---|\n| Unggah CSV | Valid |\n";
+
+        $project->update([
+            'bab3_content' => $overlongBab3,
+            'bab4_content' => 'Dataset bersih yang digunakan dalam penelitian ini berjumlah 3.000 komentar. Evaluasi mencapai akurasi keseluruhan sebesar 87,33 persen.',
+        ]);
+        $project->refresh();
+
+        $refExtractFigs = new \ReflectionMethod($ctrl, 'extractFiguresForProject');
+        $refExtractFigs->setAccessible(true);
+        $figList = $refExtractFigs->invoke($ctrl, $project, false);
+        $figLabels = array_column($figList, 'label');
+        $this->assertContains('Gambar 3.1 Flowchart Alur Kerja Sistem', $figLabels);
+        foreach ($figLabels as $fl) {
+            $this->assertStringNotContainsString('Prosedur Penelitian', $fl);
+            $this->assertLessThanOrEqual(65, mb_strlen($fl));
+        }
+
+        $refExtractTbls = new \ReflectionMethod($ctrl, 'extractTablesForProject');
+        $refExtractTbls->setAccessible(true);
+        $tblList = $refExtractTbls->invoke($ctrl, $project, false);
+        $tblLabels = array_column($tblList, 'label');
+        $this->assertContains('Tabel 3.3 Pembagian Data', $tblLabels);
+        $this->assertContains('Tabel 3.4 Struktur Matriks Confusion Matrix', $tblLabels);
+        $this->assertContains('Tabel 3.5 Rancangan Pengujian Black-Box', $tblLabels);
+
+        $pdfBab3Html = $refPdfFmt->invoke($ctrl, $overlongBab3, $itTitle);
+        $this->assertSame(1, substr_count($pdfBab3Html, 'Gambar 3.1 Flowchart Alur Kerja Sistem'));
+        $this->assertStringNotContainsString('Bagan Alur Prosedur Penelitian', $pdfBab3Html);
+        $this->assertStringNotContainsString('Flowchart Alur Kerja Sistem pada Pengembangan', $pdfBab3Html);
+        $this->assertStringContainsString('disajikan pada Tabel 3.4.', $pdfBab3Html);
+        $this->assertStringContainsString('Tabel 3.4 Struktur Matriks Confusion Matrix', $pdfBab3Html);
+        $this->assertStringContainsString('Tabel 3.5 Rancangan Pengujian Black-Box', $pdfBab3Html);
+
+        $refSentCase = new \ReflectionMethod($ctrl, 'formatAcademicSentenceCaseLabel');
+        $refSentCase->setAccessible(true);
+        $this->assertSame('AI Universitas', $refSentCase->invoke($ctrl, 'AI UNIVERSITAS'));
+
+        $refAbs = new \ReflectionMethod($ctrl, 'buildDynamicAbstrakData');
+        $refAbs->setAccessible(true);
+        $absData = $refAbs->invoke($ctrl, $project);
+        $this->assertStringContainsString('involving 3,000 comments', $absData['en_body']);
+        $this->assertStringNotContainsString('involving 3.000 comments', $absData['en_body']);
+
+        // 10. Verifikasi nyata ekspor Word (.docx) OOXML:
+        //     - Caption Gambar 3.1 hanya muncul di DAFTAR GAMBAR + 1x di bawah gambar (0x di atas gambar, 0x "Bagan Alur Prosedur Penelitian")
+        //     - Tabel 3.3, 3.4, 3.5 semuanya unik & tercantum di DAFTAR TABEL + isi Bab III
+        //     - "AI Universitas" & "involving 3,000 comments" ter-render benar di Word
+        $metaCur = json_decode((string) $project->citation_validation, true) ?: [];
+        $metaCur['kampus'] = 'AI UNIVERSITAS';
+        $project->update(['citation_validation' => json_encode($metaCur)]);
+        $project->refresh();
+
+        $dlWord = $this->actingAs($user)->post(route('app.downloadDocx', ['id' => $project->id]), [
+            'page_num_position' => 'bawah_tengah',
+            'page_num_format' => 'romawi_kecil_arab',
+            'line_spacing' => '2.0',
+        ]);
+        $dlWord->assertOk();
+        $wordFile = $dlWord->getFile()->getPathname();
+        $zipWord = new ZipArchive();
+        $this->assertTrue($zipWord->open($wordFile) === true);
+        $wordXml = (string) $zipWord->getFromName('word/document.xml');
+        $zipWord->close();
+
+        $this->assertStringNotContainsString('Bagan Alur Prosedur Penelitian', $wordXml);
+        $this->assertStringNotContainsString('Flowchart Alur Kerja Sistem pada Pengembangan', $wordXml);
+        $this->assertSame(2, substr_count($wordXml, 'Gambar 3.1 Flowchart Alur Kerja Sistem'), 'Word XML harus memuat Gambar 3.1 tepat 2x (1x di DAFTAR GAMBAR + 1x di bawah diagram Bab III)!');
+        $this->assertStringContainsString('Tabel 3.4 Struktur Matriks Confusion Matrix', $wordXml);
+        $this->assertStringContainsString('Tabel 3.5 Rancangan Pengujian Black-Box', $wordXml);
+        $this->assertStringContainsString('AI Universitas', $wordXml);
+        $this->assertStringNotContainsString('Ai Universitas', $wordXml);
+        $this->assertStringContainsString('involving 3,000 comments', $wordXml);
     }
 }
