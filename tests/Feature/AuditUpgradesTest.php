@@ -695,5 +695,21 @@ class AuditUpgradesTest extends TestCase
         $brief = (string) $refMentorBrief->invoke($ctrl, $iotProj->id);
         $this->assertStringContainsString('Tambak Rumput Laut', $brief);
         $this->assertStringContainsString('R&D / Pengembangan Sistem', $brief);
+
+        // 13. Verifikasi 18 artikel Blog SEO (per jurusan & metodologi), Schema.org FAQPage + ItemList, dan Sitemap XML
+        $allArticles = \App\Http\Controllers\BlogController::getArticles();
+        $this->assertGreaterThanOrEqual(18, count($allArticles));
+
+        $blogIdxHtml = $this->get('/blog')->assertOk()->getContent();
+        $this->assertStringContainsString('"@type":"ItemList"', (string) $blogIdxHtml);
+
+        $sitemapXml = (string) $this->get('/sitemap.xml')->assertOk()->getContent();
+        foreach ($allArticles as $art) {
+            $this->assertStringContainsString('/blog/' . $art['slug'], $sitemapXml);
+            $artRes = $this->get('/blog/' . $art['slug'])->assertOk();
+            if (!empty($art['faqs'])) {
+                $this->assertStringContainsString('"@type":"FAQPage"', (string) $artRes->getContent());
+            }
+        }
     }
 }

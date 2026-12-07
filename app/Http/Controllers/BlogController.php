@@ -7,11 +7,587 @@ use Illuminate\Http\Request;
 class BlogController extends Controller
 {
     /**
-     * Daftar artikel SEO SkripsiLab AI.
+     * Daftar 18 artikel SEO SkripsiLab AI (Tips Skripsi, Contoh Judul per Jurusan, Metodologi, Statistik, Format & Sidang).
      */
     public static function getArticles(): array
     {
         return [
+            [
+                'slug' => 'contoh-judul-skripsi-manajemen-pemasaran-sdm-keuangan-terbaru',
+                'category' => 'Ide & Judul Skripsi',
+                'reading_time' => '7 Menit Baca',
+                'published_at' => '2026-12-07',
+                'published_label' => '7 Desember 2026',
+                'title' => '35 Contoh Judul Skripsi Manajemen (Pemasaran, SDM, Keuangan & Bisnis Digital) Cepat ACC',
+                'meta_title' => '35 Contoh Judul Skripsi Manajemen Pemasaran, SDM & Keuangan Terbaru | SkripsiLab AI',
+                'meta_description' => 'Kumpulan contoh judul skripsi Manajemen konsentrasi Pemasaran Digital, SDM, Keuangan, dan Operasional lengkap dengan variabel X-Y, metode regresi/SEM-PLS, dan referensi jurnal DOI.',
+                'keywords' => 'contoh judul skripsi manajemen, judul skripsi manajemen pemasaran, judul skripsi manajemen sdm, judul skripsi manajemen keuangan, judul skripsi kuantitatif umkm, skripsilab ai',
+                'excerpt' => 'Sedang mencari judul skripsi Manajemen yang spesifik, variabelnya mudah diukur lewat kuesioner atau laporan keuangan, dan didukung banyak jurnal SINTA terbaru? Simak daftar rekomendasi siap kembangkan berikut.',
+                'sections' => [
+                    [
+                        'heading' => '1. Contoh Judul Skripsi Manajemen Pemasaran & Bisnis Digital',
+                        'paragraphs' => [
+                            'Konsentrasi pemasaran saat ini bergerak kuat ke perilaku konsumen di social commerce, live streaming, kepercayaan merek, dan keputusan pembelian berulang. Pastikan objek merek atau segmen konsumennya spesifik agar populasi mudah dihitung.',
+                        ],
+                        'bullets' => [
+                            'Pengaruh Kualitas Konten Live Streaming TikTok, Persepsi Harga, dan Online Customer Review terhadap Keputusan Pembelian Produk Skincare Lokal pada Mahasiswa di Kota Makassar.',
+                            'Peran Kepercayaan Merek (Brand Trust) dalam Memediasi Pengaruh Electronic Word of Mouth dan Influencer Credibility terhadap Minat Beli Ulang Pelanggan E-Commerce.',
+                            'Analisis Pengaruh Experiential Marketing dan Kualitas Pelayanan Digital terhadap Loyalitas Pelanggan Kedai Kopi Lokal melalui Kepuasan Konsumen sebagai Variabel Intervening.',
+                            'Pengaruh Literasi Pembayaran Digital QRIS dan Promosi Cashback terhadap Perilaku Impulse Buying Generasi Z pada Sektor Kuliner UMKM.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Contoh Judul Skripsi Manajemen Sumber Daya Manusia (MSDM)',
+                        'paragraphs' => [
+                            'Pada konsentrasi MSDM, dosen pembimbing menyukai judul yang berangkat dari fenomena nyata di organisasi—seperti fleksibilitas kerja, beban kerja, kepemimpinan transformasional, atau turnover intention.',
+                        ],
+                        'bullets' => [
+                            'Pengaruh Work-Life Balance dan Beban Kerja terhadap Kinerja Karyawan dengan Kepuasan Kerja sebagai Variabel Mediasi pada Perusahaan Logistik.',
+                            'Pengaruh Gaya Kepemimpinan Transformasional, Budaya Organisasi, dan Kompensasi Finansial terhadap Retensi Karyawan Generasi Z.',
+                            'Analisis Pengaruh Pelatihan Berbasis Kompetensi dan Self-Efficacy terhadap Produktivitas Kerja Pegawai Pelayanan Publik.',
+                            'Pengaruh Toxic Workplace Environment dan Stres Kerja terhadap Turnover Intention Karyawan dengan Dukungan Sosial Organisasi sebagai Pemoderasi.',
+                        ],
+                    ],
+                    [
+                        'heading' => '3. Contoh Judul Skripsi Manajemen Keuangan',
+                        'paragraphs' => [
+                            'Untuk manajemen keuangan, kamu bisa memilih data sekunder (laporan keuangan perusahaan tercatat di Bursa Efek Indonesia) atau data primer (literasi dan perilaku pengelolaan keuangan pelaku UMKM/investor muda).',
+                        ],
+                        'bullets' => [
+                            'Pengaruh Profitabilitas (ROE), Likuiditas (CR), dan Kebijakan Utang (DER) terhadap Nilai Perusahaan dengan Kebijakan Dividen sebagai Variabel Moderasi pada Sektor Konsumer Primer BEI Periode 2022–2026.',
+                            'Pengaruh Literasi Keuangan Digital, Financial Self-Efficacy, dan Persepsi Risiko terhadap Keputusan Investasi Reksa Dana pada Mahasiswa Fakultas Ekonomi.',
+                            'Analisis Pengaruh Modal Kerja, Inklusi Keuangan, dan Pemanfaatan Pencatatan Kas Digital terhadap Kinerja Keuangan UMKM Kuliner.',
+                        ],
+                    ],
+                    [
+                        'heading' => '4. Cara Cepat Mengembangkan Judul Manajemen Menjadi Proposal Bab I–III',
+                        'paragraphs' => [
+                            'Setelah memilih salah satu pola judul di atas, kunci utamanya adalah memastikan setiap variabel (X1, X2, Y) memiliki indikator kuesioner dari teori atau jurnal terverifikasi DOI 5 tahun terakhir.',
+                            'Melalui SkripsiLab AI, kamu cukup memasukkan judul manajemen pilihanmu, memilih metode Kuantitatif (Survei / Regresi) atau Data Sekunder, lalu sistem akan menyusun Bab I hingga Bab V lengkap dengan tabel definisi operasional, sintesis penelitian terdahulu ber-DOI, dan olah data statistik regresi/uji validitas setara SPSS.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Berapa jumlah variabel ideal untuk skripsi S1 Manajemen?',
+                        'a' => 'Umumnya 3 hingga 4 variabel sudah sangat ideal untuk S1, misalnya 2 variabel bebas (X1 dan X2) terhadap 1 variabel terikat (Y), atau ditambah 1 variabel mediasi/intervening (Z) apabila kampus mewajibkan analisis jalur atau SEM-PLS.',
+                    ],
+                    [
+                        'q' => 'Berapa sampel minimal responden kuesioner skripsi Manajemen?',
+                        'a' => 'Jika populasi diketahui pasti, gunakan rumus Slovin (biasanya menghasilkan 80–150 responden). Jika populasi tidak diketahui pasti, gunakan rumus Hair et al. (5–10 dikali jumlah indikator kuesioner) atau rumus Lemeshow.',
+                    ],
+                ],
+                'prefill' => [
+                    'judul' => 'Pengaruh Kualitas Konten Live Streaming, Persepsi Harga, dan Online Customer Review terhadap Keputusan Pembelian Produk Lokal',
+                    'prodi' => 'Manajemen',
+                    'metode' => 'Kuantitatif',
+                ],
+                'cta_title' => 'Langsung Susun Proposal dari Judul Manajemen Pilihanmu',
+                'cta_desc' => 'Klik untuk membuka Workspace SkripsiLab AI dengan contoh judul Manajemen atau cari 10 ide judul kustom sesuai lokasimu.',
+            ],
+            [
+                'slug' => 'contoh-judul-skripsi-teknik-informatika-sistem-informasi-dan-ai',
+                'category' => 'Ide & Judul Skripsi',
+                'reading_time' => '7 Menit Baca',
+                'published_at' => '2026-12-06',
+                'published_label' => '6 Desember 2026',
+                'title' => '30 Contoh Judul Skripsi Teknik Informatika & Sistem Informasi (Machine Learning, Web, IoT & SPK)',
+                'meta_title' => '30 Contoh Judul Skripsi Teknik Informatika & Sistem Informasi Terbaru | SkripsiLab AI',
+                'meta_description' => 'Rekomendasi judul skripsi Teknik Informatika, Ilmu Komputer, dan Sistem Informasi: klasifikasi teks NLP, Computer Vision, Sistem Pendukung Keputusan, pengembangan aplikasi web, dan IoT.',
+                'keywords' => 'contoh judul skripsi teknik informatika, judul skripsi sistem informasi, judul skripsi machine learning, judul skripsi iot, judul skripsi sistem pendukung keputusan, skripsilab ai',
+                'excerpt' => 'Hindari judul sistem informasi generik yang sering ditolak karena dianggap terlalu sederhana. Gunakan kombinasi algoritma, arsitektur sistem, dan metrik pengujian yang terukur.',
+                'sections' => [
+                    [
+                        'heading' => '1. Topik Machine Learning, Data Mining & Natural Language Processing (NLP)',
+                        'paragraphs' => [
+                            'Judul di bidang AI dan sains data sangat disukai penguji karena memiliki metrik evaluasi matematis yang objektif seperti Confusion Matrix, Akurasi, Presisi, Recall, F1-Score, atau RMSE.',
+                        ],
+                        'bullets' => [
+                            'Pengembangan Modul Klasifikasi Multikelas Komentar Media Sosial terhadap Produk Lokal Menggunakan Pembobotan TF-IDF dan Algoritma Multinomial Naive Bayes Berbasis Web.',
+                            'Perbandingan Kinerja Algoritma Random Forest dan XGBoost pada Prediksi Risiko Churn Pelanggan Layanan Berlangganan Digital dengan Penyeimbangan Data SMOTE.',
+                            'Implementasi Arsitektur Convolutional Neural Network (MobileNetV2) untuk Deteksi Dini Penyakit Daun Tanaman Padi Berbasis Citra Digital.',
+                            'Analisis Sentimen Ulasan Pengguna Aplikasi Layanan Publik Menggunakan IndoBERT dan Visualisasi Dasbor Evaluasi Layanan.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Topik Sistem Pendukung Keputusan (SPK) & Sistem Informasi (R&D)',
+                        'paragraphs' => [
+                            'Untuk program studi Sistem Informasi atau RPL, tambahkan metode pengambilan keputusan multikriteria atau metode pengujian kegunaan (System Usability Scale & Black-Box Testing) agar bobot ilmiahnya kuat.',
+                        ],
+                        'bullets' => [
+                            'Rancang Bangun Sistem Pendukung Keputusan Penentuan Penerima Basiswa Berprestasi Menggunakan Kombinasi Pembobotan AHP dan Metode TOPSIS Berbasis Web.',
+                            'Pengembangan Sistem Informasi Manajemen Inventori Apotek dengan Peramalan Stok Obat Menggunakan Metode Single Exponential Smoothing dan Pengujian System Usability Scale.',
+                            'Evaluasi Tata Kelola dan Kualitas Layanan Sistem Informasi Akademik Kampus Menggunakan Kerangka Kerja COBIT 2019 dan Metode WebQual 4.0.',
+                        ],
+                    ],
+                    [
+                        'heading' => '3. Topik Internet of Things (IoT) & Sistem Tertanam',
+                        'paragraphs' => [
+                            'Pada topik IoT, sertakan spesifikasi sensor utama, metode pengembangan perangkat (seperti Prototyping), serta evaluasi akurasi sensor terhadap instrumen standar.',
+                        ],
+                        'bullets' => [
+                            'Pengembangan Sistem Monitoring Kualitas Air Tambak Berbasis Internet of Things dengan Metode Prototyping serta Evaluasi Akurasi Sensor Suhu, pH, dan Salinitas.',
+                            'Rancang Bangun Sistem Penyiraman Tanaman Cabai Otomatis Berbasis Mikrokontroler ESP32 dan Logika Fuzzy Mamdani Menggunakan Pemantauan Antarmuka Web Real-Time.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Apa bedanya Flowchart Bab III di skripsi Informatika dengan jurusan non-komputer?',
+                        'a' => 'Pada jurusan Informatika, Sistem Informasi, dan Teknik Komputer, Gambar 3.1 wajib menampilkan Flowchart Alur Kerja Sistem/Algoritma berstandar simbol ANSI (oval Mulai/Selesai, jajar genjang Input/Output, belah ketupat Validasi, dan kotak Proses), bukan sekadar bagan administratif penulisan laporan.',
+                    ],
+                    [
+                        'q' => 'Pengujian apa yang wajib ada di Bab IV skripsi R&D aplikasi?',
+                        'a' => 'Minimal mencakup pengujian fungsional (Black-Box Testing per skenario fitur) dan pengujian ketepatan algoritma atau pengujian kelayakan pengguna seperti System Usability Scale (SUS).',
+                    ],
+                ],
+                'prefill' => [
+                    'judul' => 'Pengembangan Modul Klasifikasi Multikelas Ulasan Produk Lokal Menggunakan Pembobotan TF-IDF dan Algoritma Naive Bayes pada Aplikasi Berbasis Web',
+                    'prodi' => 'Teknik Informatika',
+                    'metode' => 'Eksperimen Komputasi',
+                ],
+                'cta_title' => 'Buat Naskah Skripsi IT Lengkap dengan Flowchart ANSI & Rumus',
+                'cta_desc' => 'SkripsiLab AI otomatis merender Flowchart Sistem standar ANSI, tabel Confusion Matrix / Black-Box, dan referensi jurnal IT ber-DOI.',
+            ],
+            [
+                'slug' => 'contoh-judul-skripsi-pendidikan-pgsd-pai-dan-ptk-kurikulum-merdeka',
+                'category' => 'Ide & Judul Skripsi',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-12-05',
+                'published_label' => '5 Desember 2026',
+                'title' => '30 Contoh Judul Skripsi Pendidikan, PGSD & PAI (Kuantitatif, R&D Media Ajar & PTK Kurikulum Merdeka)',
+                'meta_title' => '30 Contoh Judul Skripsi Pendidikan, PGSD & PAI Kurikulum Merdeka | SkripsiLab AI',
+                'meta_description' => 'Ide judul skripsi FKIP, PGSD, PAI, Pendidikan Bahasa & Matematika dengan metode Eksperimen Quasi, R&D Model ADDIE/4D, dan Penelitian Tindakan Kelas (PTK).',
+                'keywords' => 'contoh judul skripsi pendidikan, judul skripsi pgsd, judul skripsi pai, judul skripsi ptk kurikulum merdeka, judul skripsi rnd media pembelajaran addie',
+                'excerpt' => 'Mulai dari eksperimen model Problem Based Learning, pengembangan media interaktif ADDIE, hingga PTK dua siklus—pilih pola judul pendidikan yang paling sesuai dengan kondisi sekolah tempatmu meneliti.',
+                'sections' => [
+                    [
+                        'heading' => '1. Judul Kuantitatif Eksperimen (Pretest-Posttest & N-Gain)',
+                        'paragraphs' => [
+                            'Metode kuasi-eksperimen sangat populer di FKIP dan PGSD karena alur analisisnya jelas: membandingkan kelas eksperimen dan kelas kontrol menggunakan uji normalitas, homogenitas, Independent t-Test, dan skor N-Gain.',
+                        ],
+                        'bullets' => [
+                            'Pengaruh Model Pembelajaran Problem Based Learning Berbantuan Media Interaktif terhadap Kemampuan Berpikir Kritis Siswa Kelas V Sekolah Dasar pada Kurikulum Merdeka.',
+                            'Efektivitas Penerapan Pendekatan Pembelajaran Berdiferensiasi terhadap Hasil Belajar dan Motivasi Belajar Peserta Didik pada Mata Pelajaran IPAS.',
+                            'Pengaruh Model Project Based Learning Terintegrasi Literasi Numerasi terhadap Kemampuan Pemecahan Masalah Matematika Siswa SMP.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Judul R&D Pengembangan Media / Modul Ajar (Model ADDIE & 4D)',
+                        'paragraphs' => [
+                            'Jika kamu senang mendesain bahan ajar, LKPD, atau media pembelajaran digital, metode Research and Development (ADDIE atau 4D Thiagarajan) menilai kevalidan ahli materi/media, kepraktisan guru, dan keefektifan siswa.',
+                        ],
+                        'bullets' => [
+                            'Pengembangan E-Modul Interaktif Berbasis Kearifan Lokal dengan Model ADDIE untuk Meningkatkan Pemahaman Konsep dan Minat Baca Siswa Sekolah Dasar.',
+                            'Pengembangan Media Pembelajaran Digital Berbasis Gamifikasi pada Mata Pelajaran Pendidikan Agama Islam untuk Meningkatkan Pemahaman Akhlak Terpuji Peserta Didik.',
+                        ],
+                    ],
+                    [
+                        'heading' => '3. Judul Penelitian Tindakan Kelas (PTK Kemmis & McTaggart)',
+                        'paragraphs' => [
+                            'Khusus bagi mahasiswa yang meneliti peningkatan ketuntasan klasikal secara bertahap bersama guru kelas melalui Siklus I dan Siklus II (Perencanaan, Tindakan, Observasi, Refleksi).',
+                        ],
+                        'bullets' => [
+                            'Peningkatan Keaktifan dan Hasil Belajar Membaca Pemahaman melalui Penerapan Metode Cooperative Integrated Reading and Composition (CIRC) pada Siswa Kelas IV SD.',
+                            'Upaya Meningkatkan Kemampuan Menghafal dan Memahami Bacaan Salat melalui Metode Drill Berbantuan Kartu Visual pada Peserta Didik Kelas III.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Apa beda uji statistik skripsi Pendidikan Eksperimen dengan PTK?',
+                        'a' => 'Skripsi eksperimen menguji hipotesis perbedaan signifikan antar-kelompok memakai uji-t atau Mann-Whitney serta N-Gain, sedangkan PTK menganalisis peningkatan persentase ketuntasan belajar klasikal dari Pra-Siklus ke Siklus I dan Siklus II.',
+                    ],
+                ],
+                'prefill' => [
+                    'judul' => 'Pengaruh Model Pembelajaran Problem Based Learning Berbantuan Media Interaktif terhadap Kemampuan Berpikir Kritis Siswa Sekolah Dasar',
+                    'prodi' => 'PGSD',
+                    'metode' => 'Kuantitatif',
+                ],
+                'cta_title' => 'Susun Skripsi Pendidikan, R&D ADDIE, atau PTK Secara Terstruktur',
+                'cta_desc' => 'SkripsiLab AI mendukung penuh format Bab I–V khusus Pendidikan, lengkap dengan uji N-Gain, validasi ahli R&D, maupun siklus PTK.',
+            ],
+            [
+                'slug' => 'contoh-judul-skripsi-keperawatan-kesehatan-masyarakat-dan-farmasi',
+                'category' => 'Ide & Judul Skripsi',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-12-04',
+                'published_label' => '4 Desember 2026',
+                'title' => '25 Contoh Judul Skripsi Keperawatan, Kesehatan Masyarakat, Kebidanan & Farmasi',
+                'meta_title' => '25 Contoh Judul Skripsi Keperawatan, Kesmas & Farmasi Terbaru | SkripsiLab AI',
+                'meta_description' => 'Daftar judul skripsi ilmu kesehatan: desain Cross-Sectional, Case-Control, uji laboratorium Farmasi, lengkap dengan analisis Chi-Square, Fisher Exact, dan Odds Ratio.',
+                'keywords' => 'contoh judul skripsi keperawatan, judul skripsi kesehatan masyarakat, judul skripsi farmasi, judul skripsi kebidanan, cross sectional chi square odds ratio',
+                'excerpt' => 'Riset bidang kesehatan menuntut ketepatan desain epidemiologi/eksperimen laboratorium serta uji bivariat yang akurat. Berikut daftar ide judul yang realistis diselesaikan tepat waktu.',
+                'sections' => [
+                    [
+                        'heading' => '1. Contoh Judul Keperawatan & Kebidanan (Cross-Sectional & Pre-Experimental)',
+                        'paragraphs' => [
+                            'Pastikan judul kesehatan mencantumkan variabel risiko/intervensi, keluaran klinis atau perilaku kesehatan, serta populasi pasien atau fasilitas layanan kesehatan yang spesifik.',
+                        ],
+                        'bullets' => [
+                            'Hubungan Tingkat Stres dan Kepatuhan Minum Obat Antihipertensi dengan Kejadian Hipertensi Tidak Terkontrol pada Pasien Rawat Jalan di Puskesmas.',
+                            'Hubungan Dukungan Keluarga dan Pengetahuan Ibu dengan Kelengkapan Imunisasi Dasar Lengkap pada Bayi Usia 0–12 Bulan.',
+                            'Pengaruh Edukasi Kesehatan Berbasis Media Audiovisual terhadap Tingkat Kecemasan Pasien Pre-Operasi Bedah Mayor.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Contoh Judul Kesehatan Masyarakat (Epidemiologi, Gizi & K3)',
+                        'paragraphs' => [
+                            'Pada Kesehatan Masyarakat, analisis bivariat Chi-Square 2x2 umumnya dilengkapi nilai Prevalence Ratio (PR) atau Odds Ratio (OR) beserta interval kepercayaan 95% (95% CI).',
+                        ],
+                        'bullets' => [
+                            'Faktor-Faktor yang Berhubungan dengan Kejadian Stunting pada Balita Usia 24–59 Bulan di Wilayah Pesisir.',
+                            'Hubungan Postur Kerja Ergonomis dan Lama Kerja dengan Keluhan Musculoskeletal Disorders (MSDs) pada Pekerja Bagian Produksi.',
+                        ],
+                    ],
+                    [
+                        'heading' => '3. Contoh Judul Farmasi (Formulasi Sediaan, Fitokimia & Farmasi Klinis)',
+                        'paragraphs' => [
+                            'Untuk Farmasi eksperimental laboratorium, cantumkan bahan aktif/ekstrak tanaman, variasi konsentrasi formulasi, dan parameter evaluasi fisik atau uji aktivitas (misal zona hambat atau IC50) beserta kontrol positif dan kontrol negatif.',
+                        ],
+                        'bullets' => [
+                            'Formulasi dan Evaluasi Stabilitas Fisik Sediaan Gel Ekstrak Etanol Daun Kelor (Moringa oleifera) dengan Variasi Konsentrasi Carbopol 940.',
+                            'Evaluasi Rasionalitas Penggunaan Antibiotik pada Pasien Pneumonia Komunitas Rawat Inap Berdasarkan Metode Gyssens.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Kapan harus memakai Yates Correction atau Fisher Exact Test pada uji Chi-Square kesehatan?',
+                        'a' => 'Pada tabel kontingensi 2x2, apabila terdapat sel dengan nilai harapan (expected count) kurang dari 5, standar SPSS dan biostatistik kedokteran mewajibkan pembacaan p-value dari Fisher Exact Test; sedangkan bila semua expected count >= 5 pada tabel 2x2 digunakan Continuity Correction (Yates) beserta Odds Ratio (95% CI). Fitur Olah Data SkripsiLab AI menghitung ketiganya secara otomatis.',
+                    ],
+                ],
+                'prefill' => [
+                    'judul' => 'Hubungan Tingkat Stres dan Kepatuhan Minum Obat dengan Tekanan Darah pada Pasien Hipertensi Rawat Jalan di Puskesmas',
+                    'prodi' => 'S1 Keperawatan',
+                    'metode' => 'Kuantitatif',
+                ],
+                'cta_title' => 'Hitung Chi-Square, Fisher Exact & Odds Ratio 95% CI Otomatis',
+                'cta_desc' => 'Susun skripsi kesehatan lengkap dengan referensi jurnal ber-DOI dan olah data biostatistik setara SPSS di SkripsiLab AI.',
+            ],
+            [
+                'slug' => 'contoh-judul-skripsi-hukum-normatif-empiris-dan-ekonomi-syariah',
+                'category' => 'Ide & Judul Skripsi',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-12-03',
+                'published_label' => '3 Desember 2026',
+                'title' => '25 Contoh Judul Skripsi Ilmu Hukum & Hukum Ekonomi Syariah (Yuridis Normatif & Empiris)',
+                'meta_title' => '25 Contoh Judul Skripsi Hukum Normatif, Empiris & Ekonomi Syariah | SkripsiLab AI',
+                'meta_description' => 'Rekomendasi judul skripsi Fakultas Hukum dan Syariah: Hukum Perdata, Pidana, Tata Negara, Perlindungan Konsumen Digital, dan Hukum Ekonomi Syariah.',
+                'keywords' => 'contoh judul skripsi hukum, judul skripsi yuridis normatif, judul skripsi yuridis empiris, judul skripsi hukum ekonomi syariah, perlindungan data pribadi',
+                'excerpt' => 'Skripsi hukum memiliki struktur khas yang berbeda dari penelitian survei statistik—mulai dari Statute Approach, Case Approach, hingga bahan hukum primer dan sekunder.',
+                'sections' => [
+                    [
+                        'heading' => '1. Contoh Judul Skripsi Hukum Yuridis Normatif (Undang-Undang & Putusan Pengadilan)',
+                        'paragraphs' => [
+                            'Penelitian hukum normatif menelaah kekosongan norma, konflik norma, atau penerapan asas hukum pada peraturan perundang-undangan maupun putusan hakim inkracht.',
+                        ],
+                        'bullets' => [
+                            'Tinjauan Yuridis Pertanggungjawaban Perdata Penyelenggara Sistem Elektronik atas Kebocoran Data Pribadi Pengguna Berdasarkan Undang-Undang Nomor 27 Tahun 2022 tentang Perlindungan Data Pribadi.',
+                            'Analisis Yuridis Perlindungan Hukum bagi Konsumen atas Klausula Baku Eksonerasi dalam Perjanjian Pinjaman Daring Berbasis Teknologi Finansial.',
+                            'Pertimbangan Hukum Hakim dalam Menjatuhkan Pidana terhadap Pelaku Tindak Pidana Penipuan Transaksi Elektronik (Studi Putusan Pengadilan Negeri).',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Contoh Judul Skripsi Hukum Yuridis Empiris & Hukum Ekonomi Syariah',
+                        'paragraphs' => [
+                            'Penelitian yuridis empiris (sosiologis) mengkaji efektivitas bekerjanya hukum di masyarakat, sedangkan Hukum Ekonomi Syariah memadukan hukum positif dengan Fatwa DSN-MUI dan Kompilasi Hukum Ekonomi Syariah (KHES).',
+                        ],
+                        'bullets' => [
+                            'Efektivitas Pelaksanaan Mediasi dalam Penyelesaian Sengketa Wanprestasi Kontrak Bisnis Kecil di Pengadilan Negeri.',
+                            'Tinjauan Hukum Ekonomi Syariah dan Fatwa DSN-MUI terhadap Praktik Paylater pada Transaksi Marketplace Digital.',
+                            'Analisis Penyelesaian Pembiayaan Bermasalah pada Akad Murabahah Melalui Restrukturisasi di Bank Pembiayaan Rakyat Syariah.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Apakah skripsi Hukum Normatif memakai populasi, sampel, dan hipotesis statistik?',
+                        'a' => 'Tidak. Skripsi Hukum Yuridis Normatif menggunakan istilah Bahan Hukum Primer (UUD, UU, Putusan Pengadilan), Bahan Hukum Sekunder (jurnal hukum, doktrin), dan pendekatan perundang-undangan (Statute Approach) atau kasus (Case Approach), serta mendukung gaya sitasi catatan kaki (Footnote Chicago/Turabian) maupun APA.',
+                    ],
+                ],
+                'prefill' => [
+                    'judul' => 'Tinjauan Yuridis Perlindungan Hukum bagi Konsumen atas Kebocoran Data Pribadi pada Layanan Finansial Digital Berdasarkan Undang-Undang Nomor 27 Tahun 2022',
+                    'prodi' => 'Ilmu Hukum',
+                    'metode' => 'Yuridis Normatif',
+                ],
+                'cta_title' => 'Susun Skripsi Hukum dengan Bahan Hukum Primer & Footnote Rapi',
+                'cta_desc' => 'SkripsiLab AI otomatis menyesuaikan Bab I–V khusus metodologi Yuridis Normatif/Empiris lengkap dengan dukungan sitasi Footnote.',
+            ],
+            [
+                'slug' => 'contoh-judul-skripsi-akuntansi-perpajakan-dan-audit-data-sekunder',
+                'category' => 'Ide & Judul Skripsi',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-12-02',
+                'published_label' => '2 Desember 2026',
+                'title' => '25 Contoh Judul Skripsi Akuntansi (Keuangan, Perpajakan, Audit & Sektor Publik)',
+                'meta_title' => '25 Contoh Judul Skripsi Akuntansi, Perpajakan & Audit Terbaru | SkripsiLab AI',
+                'meta_description' => 'Ide judul skripsi S1 Akuntansi berbasis data sekunder laporan keuangan BEI maupun kuesioner primer: kualitas audit, penghindaran pajak, ESG, dan SIA UMKM.',
+                'keywords' => 'contoh judul skripsi akuntansi, judul skripsi perpajakan, judul skripsi audit, judul skripsi akuntansi data sekunder bei, sistem informasi akuntansi umkm',
+                'excerpt' => 'Ingin lulus tanpa harus menyebar kuesioner berbulan-bulan? Simak ide judul Akuntansi berbasis laporan tahunan BEI maupun penelitian lapangan UMKM dan sektor publik.',
+                'sections' => [
+                    [
+                        'heading' => '1. Akuntansi Keuangan, ESG & Perpajakan (Data Sekunder BEI)',
+                        'paragraphs' => [
+                            'Penelitian data sekunder menggunakan teknik purposive sampling pada laporan keuangan auditan perusahaan tercatat di Bursa Efek Indonesia selama 3–5 tahun pengamatan.',
+                        ],
+                        'bullets' => [
+                            'Pengaruh Pengungkapan Sustainability Report (ESG), Profitabilitas, dan Leverage terhadap Nilai Perusahaan pada Sektor Energi yang Terdaftar di Bursa Efek Indonesia Periode 2022–2026.',
+                            'Pengaruh Thin Capitalization, Intensitas Modal, dan Kepemilikan Institusional terhadap Penghindaran Pajak (Tax Avoidance) pada Perusahaan Manufaktur.',
+                            'Pengaruh Audit Tenure, Ukuran Kantor Akuntan Publik, dan Financial Distress terhadap Audit Report Lag.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Sistem Informasi Akuntansi (SIA) & Akuntansi Sektor Publik',
+                        'paragraphs' => [
+                            'Untuk penelitian data primer, topik digitalisasi akuntansi UMKM, kepatuhan wajib pajak orang pribadi, dan akuntabilitas dana publik sangat relevan dan dekat dengan kebutuhan praktis.',
+                        ],
+                        'bullets' => [
+                            'Pengaruh Pemahaman Standar Akuntansi EMKM dan Pemanfaatan Aplikasi Kasir Digital terhadap Kualitas Laporan Keuangan UMKM.',
+                            'Pengaruh Modernisasi Sistem Administrasi Perpajakan Coretax dan Sosialisasi Pajak terhadap Kepatuhan Wajib Pajak Orang Pribadi.',
+                            'Pengaruh Kompetensi Aparatur, Sistem Pengendalian Intern, dan Pemanfaatan Teknologi Informasi terhadap Akuntabilitas Pengelolaan Keuangan Daerah.',
+                        ],
+                    ],
+                ],
+                'prefill' => [
+                    'judul' => 'Pengaruh Pengungkapan Sustainability Report, Profitabilitas, dan Leverage terhadap Nilai Perusahaan pada Perusahaan Sektor Konsumer yang Terdaftar di BEI',
+                    'prodi' => 'Akuntansi',
+                    'metode' => 'Kuantitatif Data Sekunder',
+                ],
+                'cta_title' => 'Susun Skripsi Akuntansi Data Sekunder maupun Survei Lebih Cepat',
+                'cta_desc' => 'Dapatkan kerangka teori keagenan/sinyal, kriteria purposive sampling, hingga uji asumsi klasik & regresi berganda di SkripsiLab AI.',
+            ],
+            [
+                'slug' => 'cara-membuat-latar-belakang-skripsi-piramida-terbalik-dan-research-gap',
+                'category' => 'Metodologi Riset',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-12-01',
+                'published_label' => '1 Desember 2026',
+                'title' => 'Cara Membuat Latar Belakang Skripsi Metode Piramida Terbalik & Menemukan Research Gap',
+                'meta_title' => 'Cara Membuat Latar Belakang Skripsi Piramida Terbalik & Research Gap | SkripsiLab AI',
+                'meta_description' => 'Rumus menyusun Latar Belakang Masalah Bab I skripsi dengan alur Piramida Terbalik (Das Sollen vs Das Sein), bukti data empiris, research gap jurnal, dan kebaruan.',
+                'keywords' => 'cara membuat latar belakang skripsi, piramida terbalik latar belakang, cara mencari research gap skripsi, fenomena masalah bab 1 skripsi',
+                'excerpt' => 'Bab I sering penuh coretan merah karena alur paragrafnya melompat-lompat tanpa benang merah. Terapkan struktur 5 lapis Piramida Terbalik yang disukai dosen pembimbing.',
+                'sections' => [
+                    [
+                        'heading' => '1. Apa Itu Pola Piramida Terbalik pada Bab I?',
+                        'paragraphs' => [
+                            'Piramida terbalik berarti memulai latar belakang dari konteks makro yang relevan (bukan kalimat klise seperti "Di era globalisasi saat ini..."), lalu mengerucut tajam ke fenomena masalah spesifik di objek penelitian, celah riset terdahulu, hingga urgensi solusi yang kamu tawarkan.',
+                        ],
+                        'bullets' => [
+                            'Paragraf 1–2 (Kondisi Ideal / Das Sollen): Standar, regulasi, atau peran penting variabel/sistem utama menurut literatur terbaru.',
+                            'Paragraf 3–4 (Fakta Empiris / Das Sein): Bukti masalah nyata di lapangan atau data kuantitatif yang menunjukkan adanya kesenjangan dari kondisi ideal.',
+                            'Paragraf 5–6 (Research Gap): Sintesis 3–4 jurnal 5 tahun terakhir—tunjukkan perbedaan temuan (inkonsistensi hasil) atau keterbatasan metode penelitian sebelumnya.',
+                            'Paragraf 7–8 (Kebaruan & Penegasan Judul): Alasan metodologis mengapa pendekatanmu penting dilakukan sekarang, ditutup dengan penegasan fokus judul.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Tiga Jenis Research Gap yang Paling Mudah Dipertahankan Saat Sempro',
+                        'paragraphs' => [
+                            'Saat dosen bertanya "Apa bedanya skripsimu dengan skripsi kakak tingkat?", kamu cukup menunjukkan salah satu dari tiga celah ilmiah berikut:',
+                        ],
+                        'bullets' => [
+                            'Empirical/Result Gap: Jurnal A menyimpulkan variabel X berpengaruh signifikan, sedangkan Jurnal B menyimpulkan tidak signifikan, sehingga perlu diuji kembali atau ditambahkan variabel mediasi.',
+                            'Methodological/Technical Gap: Penelitian sebelumnya masih memakai metode manual atau algoritma tunggal tanpa evaluasi akurasi/validasi silang yang sistematis.',
+                            'Contextual/Population Gap: Model atau sistem tersebut sudah diuji pada perusahaan besar, tetapi belum pernah diuji pada karakteristik objek/daerah spesifik penelitianmu.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Kalimat pembuka apa yang harus dihindari di paragraf pertama Bab I?',
+                        'a' => 'Hindari kalimat klise yang terlalu jauh dari topik seperti "Seiring perkembangan zaman yang semakin pesat di era Revolusi Industri 4.0...". Langsung masuk ke substansi variabel terikat (Y) atau permasalahan inti domain penelitianmu pada kalimat pertama.',
+                    ],
+                ],
+                'cta_title' => 'Susun Bab I Piramida Terbalik Lengkap dengan Sitasi Jurnal DOI',
+                'cta_desc' => 'SkripsiLab AI menyusun Latar Belakang Masalah bebas klise AI dengan pijakan jurnal ber-DOI nyata tahun terbaru.',
+            ],
+            [
+                'slug' => 'cara-membuat-kerangka-pemikiran-dan-flowchart-metodologi-skripsi',
+                'category' => 'Format & Penulisan',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-11-30',
+                'published_label' => '30 November 2026',
+                'title' => 'Cara Membuat Bagan Kerangka Pemikiran (Bab II) & Flowchart Metodologi (Bab III) Sesuai Standar Kampus',
+                'meta_title' => 'Cara Membuat Bagan Kerangka Pemikiran & Flowchart Skripsi Standar ANSI | SkripsiLab AI',
+                'meta_description' => 'Perbedaan aturan Gambar 2.1 Bagan Kerangka Pemikiran dan Gambar 3.1 Flowchart Alur Sistem / Prosedur Penelitian beserta aturan penempatan judul gambar di bawah.',
+                'keywords' => 'cara membuat kerangka pemikiran skripsi, bagan kerangka berpikir bab 2, flowchart metodologi penelitian bab 3, simbol flowchart ansi skripsi informatika, letak judul gambar skripsi',
+                'excerpt' => 'Banyak mahasiswa tertukar antara Bagan Kerangka Pemikiran di Bab II dengan Flowchart di Bab III, atau salah menaruh judul gambar di atas bagan. Simak aturan bakunya.',
+                'sections' => [
+                    [
+                        'heading' => '1. Perbedaan Fungsi Gambar 2.1 (Kerangka Pemikiran) dan Gambar 3.1 (Flowchart)',
+                        'paragraphs' => [
+                            'Meskipun sama-sama berbentuk diagram, kedua gambar ini memiliki fungsi ilmiah dan kaidah simbol yang sangat berbeda di mata dosen penguji:',
+                        ],
+                        'bullets' => [
+                            'Gambar 2.1 Bagan Kerangka Pemikiran (Bab II): Menggambarkan alur logika konseptual bagaimana permasalahan empiris dijawab melalui landasan teori/variabel dan metode menuju luaran/hipotesis penelitian (memakai kotak konseptual bersih tanpa simbol oval Mulai/Selesai).',
+                            'Gambar 3.1 pada Jurusan IT / Teknik Komputer (Bab III): Wajib menggambarkan Flowchart Alur Kerja Sistem atau Algoritma menggunakan simbol standar ANSI/ISO 5807 (oval Mulai/Selesai, jajar genjang Input/Output, belah ketupat Keputusan Ya/Tidak dengan panah balik, dan persegi panjang Proses).',
+                            'Gambar 3.1 pada Jurusan Non-IT (Manajemen, Pendidikan, Kesehatan, Hukum): Menggambarkan Bagan Alur Prosedur Penelitian dari tahap persiapan, pengumpulan & uji data, hingga penarikan kesimpulan.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Aturan Baku Penulisan Judul Tabel vs Judul Gambar di Skripsi Indonesia',
+                        'paragraphs' => [
+                            'Jangan sampai tertukar saat merapikan naskah Word atau PDF karena aturan ini selalu diperiksa di daftar koreksi format:',
+                        ],
+                        'bullets' => [
+                            'Judul Tabel (misal: Tabel 2.1 Sintesis Penelitian Terdahulu): Wajib diletakkan di ATAS tabel, rata kiri, cetak tebal, singkat, tanpa titik di akhir.',
+                            'Judul Gambar (misal: Gambar 3.1 Flowchart Alur Kerja Sistem): Wajib diletakkan di BAWAH gambar, rata tengah, singkat dan padat (5–8 kata, tidak menyalin judul skripsi panjang), serta hanya ditulis satu kali.',
+                        ],
+                    ],
+                ],
+                'cta_title' => 'Bagan Kerangka 2-Pilar & Flowchart ANSI Tergambar Otomatis di Word dan PDF',
+                'cta_desc' => 'Di SkripsiLab AI, seluruh diagram Bab II dan Bab III otomatis dirender tajam beresolusi tinggi sesuai rumpun jurusanmu.',
+            ],
+            [
+                'slug' => 'panduan-memilih-uji-statistik-skripsi-spss-regresi-anova-chi-square',
+                'category' => 'Olah Data & Statistik',
+                'reading_time' => '7 Menit Baca',
+                'published_at' => '2026-11-29',
+                'published_label' => '29 November 2026',
+                'title' => 'Panduan Memilih Uji Statistik Skripsi: Regresi, t-Test, ANOVA, Chi-Square, atau Non-Parametrik?',
+                'meta_title' => 'Panduan Memilih Uji Statistik Skripsi (Regresi, t-Test, ANOVA, Chi-Square) | SkripsiLab AI',
+                'meta_description' => 'Tabel praktis cara menentukan uji statistik skripsi kuantitatif berdasarkan skala data (nominal, ordinal, interval/rasio) dan hasil uji normalitas Shapiro-Wilk / Kolmogorov-Smirnov.',
+                'keywords' => 'cara memilih uji statistik skripsi, kapan pakai regresi atau chi square, beda independent t test dan mann whitney, uji normalitas shapiro wilk skripsi, olah data statistik skripsi',
+                'excerpt' => 'Salah memilih uji statistik bisa membuat seluruh Bab IV harus dirombak ulang saat sidang. Pahami cara menentukan uji yang tepat berdasarkan tujuan hipotesis dan distribusi datamu.',
+                'sections' => [
+                    [
+                        'heading' => '1. Cek Dulu Tujuan Hipotesis: Pengaruh, Hubungan, atau Perbedaan?',
+                        'paragraphs' => [
+                            'Langkah paling mudah menentukan uji statistik adalah melihat kata kerja pada rumusan masalah dan skala pengukuran datamu (kategorik vs numerik):',
+                        ],
+                        'bullets' => [
+                            'Menguji Pengaruh Variabel X1, X2 terhadap Y (Skala Likert/Numerik): Gunakan Regresi Linier Berganda (didahului Uji Validitas, Reliabilitas Cronbach Alpha, dan Uji Asumsi Klasik).',
+                            'Menguji Hubungan Dua Variabel Kategorik 2x2 (misal Stres Tinggi/Rendah vs Hipertensi Ya/Tidak): Gunakan Uji Chi-Square (dengan koreksi Yates atau Fisher Exact Test bila ada expected count < 5) serta Odds Ratio (95% CI).',
+                            'Membandingkan Rata-Rata 2 Kelompok Tidak Berpasangan (misal Kelas Eksperimen vs Kelas Kontrol): Gunakan Independent Sample t-Test jika data normal, atau Mann-Whitney U jika data tidak normal.',
+                            'Membandingkan Pretest vs Posttest pada Kelompok yang Sama: Gunakan Paired Sample t-Test jika selisih data normal, atau Wilcoxon Signed-Rank Test jika tidak normal.',
+                            'Membandingkan Rata-Rata 3 Kelompok atau Lebih (misal 4 Konsentrasi Formulasi Sediaan): Gunakan One-Way ANOVA + Uji Homogenitas Levene jika normal, atau Kruskal-Wallis H jika tidak normal.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Aturan Memilih Uji Normalitas: Shapiro-Wilk vs Kolmogorov-Smirnov',
+                        'paragraphs' => [
+                            'Dosen penguji hampir selalu menanyakan alasan pemilihan uji normalitas di Bab III dan Bab IV. Jika ukuran sampel penelitianmu kurang dari atau sama dengan 50 (n <= 50), utamakan membaca nilai signifikansi Shapiro-Wilk karena jauh lebih sensitif pada sampel kecil. Jika sampel di atas 50 (n > 50), gunakan Kolmogorov-Smirnov dengan koreksi signifikansi Lilliefors. Data dinyatakan berdistribusi normal apabila nilai Sig. (p-value) > 0,05.',
+                        ],
+                    ],
+                    [
+                        'heading' => '3. Olah Data Instan & Ekspor Tabel Bab IV di SkripsiLab AI',
+                        'paragraphs' => [
+                            'Tidak perlu bingung menghafal menu software statistik yang rumit. Di menu Olah Data Statistik SkripsiLab AI, kamu cukup mengunggah file CSV/Excel datamu, memilih jenis uji, dan mesin komputasi deterministik setara SPSS akan langsung menghitung nilai koefisien, t-hitung, F-hitung, p-value, hingga narasi interpretasi Bab IV yang siap diunduh ke Word (.docx) dan PDF.',
+                        ],
+                    ],
+                ],
+                'faqs' => [
+                    [
+                        'q' => 'Bagaimana jika data penelitian saya tidak berdistribusi normal (p < 0,05)?',
+                        'a' => 'Jangan memanipulasi data. Jika uji beda atau korelasi tidak memenuhi asumsi normalitas, beralihlah secara ilmiah ke uji statistik non-parametrik yang setara (Spearman Rank, Mann-Whitney, Wilcoxon, atau Kruskal-Wallis).',
+                    ],
+                ],
+                'cta_title' => 'Coba Fitur Olah Data Statistik Setara SPSS Sekarang',
+                'cta_desc' => 'Unggah data CSV/kuesionermu dan dapatkan tabel hasil uji lengkap dengan interpretasi akademik siap masuk Bab IV.',
+            ],
+            [
+                'slug' => 'cara-menulis-abstrak-skripsi-bahasa-indonesia-dan-inggris-1-spasi',
+                'category' => 'Format & Penulisan',
+                'reading_time' => '5 Menit Baca',
+                'published_at' => '2026-11-28',
+                'published_label' => '28 November 2026',
+                'title' => 'Cara Menulis Abstrak Skripsi Bahasa Indonesia & Bahasa Inggris (Format 1 Spasi & Kata Kunci)',
+                'meta_title' => 'Cara Menulis Abstrak Skripsi Indonesia & Inggris 1 Spasi | Blog SkripsiLab AI',
+                'meta_description' => 'Struktur 4 komponen wajib dalam Abstrak skripsi (Tujuan, Metode & Sampel, Hasil Utama, Implikasi), aturan jarak 1 spasi maksimal 250 kata, dan tips terjemahan Abstract Inggris.',
+                'keywords' => 'cara menulis abstrak skripsi, format abstrak 1 spasi, contoh abstrak bahasa inggris skripsi, jumlah kata kunci abstrak skripsi',
+                'excerpt' => 'Abstrak adalah halaman pertama yang dibaca dosen penguji sebelum membuka Bab I. Pastikan 4 unsur wajibnya lengkap dalam satu halaman padat berjarak 1 spasi.',
+                'sections' => [
+                    [
+                        'heading' => '1. Empat Komponen Wajib dalam Paragraf Abstrak (150–250 Kata)',
+                        'paragraphs' => [
+                            'Abstrak yang baik tidak boleh memuat kutipan pustaka, tidak boleh menyalin rumus mentah dari Bab II, dan wajib merangkum keseluruhan isi skripsi dalam 4 kalimat/bagian kunci:',
+                        ],
+                        'bullets' => [
+                            'Tujuan Penelitian: Satu kalimat lugas yang menyatakan fokus utama penelitian.',
+                            'Metode & Sampel/Dataset: Pendekatan penelitian (misal kuantitatif korelasional, eksperimen komputasi, atau R&D prototyping), jumlah sampel/data bersih, serta teknik analisis utama.',
+                            'Hasil Empiris Utama: Cantumkan angka temuan paling penting dari Bab IV (misal akurasi 87,33%, R-Square, p-value = 0,002, atau skor SUS 77,7).',
+                            'Kesimpulan & Implikasi: Kontribusi praktis atau teoretis dari temuan penelitian tersebut.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Kaidah Penulisan Abstract Bahasa Inggris & Kata Kunci',
+                        'paragraphs' => [
+                            'Pada halaman ABSTRACT bahasa Inggris, seluruh teks dicetak miring (italic) dengan jarak 1 spasi. Perhatikan konvensi angka internasional: pemisah ribuan dalam bahasa Inggris memakai koma (contoh: 3,000 comments) dan desimal memakai titik (contoh: 87.33%), berkebalikan dengan bahasa Indonesia (3.000 komentar dan 87,33%).',
+                            'Untuk Kata Kunci (Keywords), tuliskan 3 hingga 5 frasa ilmiah utuh yang mencerminkan variabel/metode inti (contoh: Sistem Monitoring, Kualitas Air, Tambak Rumput Laut, Internet of Things), bukan memotong satu kata demi satu kata.',
+                        ],
+                    ],
+                ],
+                'cta_title' => 'Abstrak Indonesia & Abstract Inggris Tersusun Otomatis 1 Spasi',
+                'cta_desc' => 'Saat mengekspor PDF dan Word di SkripsiLab AI, halaman Abstrak & Abstract otomatis ditarik dari angka capaian riil Bab IV skripsimu.',
+            ],
+            [
+                'slug' => 'cara-menyusun-bab-4-hasil-penelitian-dan-pembahasan-skripsi-tajam',
+                'category' => 'Metodologi Riset',
+                'reading_time' => '6 Menit Baca',
+                'published_at' => '2026-11-27',
+                'published_label' => '27 November 2026',
+                'title' => 'Cara Menyusun Bab IV Hasil Penelitian dan Pembahasan Skripsi agar Tajam (Bukan Sekadar Baca Tabel)',
+                'meta_title' => 'Cara Menyusun Bab 4 Hasil & Pembahasan Skripsi yang Tajam | Blog SkripsiLab AI',
+                'meta_description' => 'Teknik menulis sub-bab Pembahasan Bab IV skripsi dengan rumus 3W (What, Why, How compared to previous studies) agar tidak dikritik dosen hanya mengulang angka tabel.',
+                'keywords' => 'cara menyusun bab 4 skripsi, cara menulis pembahasan skripsi, hasil penelitian dan pembahasan bab 4, mengaitkan hasil dengan penelitian terdahulu',
+                'excerpt' => 'Komentar revisi paling klasik di Bab IV adalah: "Ini baru membaca ulang isi tabel, mana pembahasannya?". Gunakan teknik dialog 3 lapis ini agar pembahasanmu setajam artikel jurnal.',
+                'sections' => [
+                    [
+                        'heading' => '1. Bedakan Sub-bab "Hasil Penelitian" dan "Pembahasan"',
+                        'paragraphs' => [
+                            'Pada bagian Hasil Penelitian, tugasmu menyajikan data objektif—distribusi responden/dataset, tabel hasil pengujian, dan keputusan uji secara faktual. Sebaliknya, pada bagian Pembahasan, kamu harus menjelaskan MENGAPA angka tersebut terjadi.',
+                        ],
+                        'bullets' => [
+                            'Lapis 1 (Interpretasi Makna): Jelaskan arti substantif temuan utama dalam menjawab setiap poin Rumusan Masalah Bab I.',
+                            'Lapis 2 (Mekanisme Ilmiah / Teoretis): Mengapa variabel X berpengaruh positif, atau mengapa kelas tertentu paling sering salah diklasifikasikan oleh algoritma? Kaitkan dengan Grand Theory di Bab II.',
+                            'Lapis 3 (Dialog Jurnal Terdahulu & Keterbatasan): Bandingkan apakah temuanmu sejalan, memperluas, atau berbeda dengan 3–5 jurnal ber-DOI di Bab II, lalu akui keterbatasan penelitian secara jujur sebagai pijakan saran Bab V.',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Jaga Konsistensi Angka 100% dari Bab III, Bab IV, hingga Bab V',
+                        'paragraphs' => [
+                            'Sebelum menyerahkan draf Bab IV dan Bab V ke dosen pembimbing, cocokkan setiap angka sampel, titik pengukuran, nilai akurasi, hingga p-value. Jangan sampai jumlah sampel di Bab III tertulis 100 orang tetapi di tabel Bab IV menjadi 95 orang tanpa penjelasan data gugur, atau angka di Kesimpulan Bab V berbeda satu digit dari Bab IV.',
+                        ],
+                    ],
+                ],
+                'cta_title' => 'Pengunci Benang Merah Otomatis Bab I sampai Bab V',
+                'cta_desc' => 'SkripsiLab AI mengunci variabel, rumusan masalah, dan seluruh angka tabel Bab IV agar 100% konsisten hingga Kesimpulan & Abstrak.',
+            ],
+            [
+                'slug' => 'contoh-chat-wa-dosen-pembimbing-skripsi-sopan-bimbingan-dan-revisi',
+                'category' => 'Persiapan Sidang',
+                'reading_time' => '5 Menit Baca',
+                'published_at' => '2026-11-26',
+                'published_label' => '26 November 2026',
+                'title' => '8 Contoh Chat WhatsApp Dosen Pembimbing Skripsi yang Sopan (Pengajuan Judul, Bimbingan & Follow-Up)',
+                'meta_title' => '8 Contoh Chat WA Dosen Pembimbing Skripsi yang Sopan & Profesional | SkripsiLab AI',
+                'meta_description' => 'Template pesan WhatsApp sopan untuk menghubungi dosen pembimbing skripsi: perkenalan awal, pengajuan judul, pengiriman draf revisi, hingga follow-up ketika belum dibalas.',
+                'keywords' => 'contoh chat dosen pembimbing skripsi, cara wa dosen pembimbing yang sopan, etika menghubungi dosen skripsi, cara follow up dosen belum balas chat',
+                'excerpt' => 'Bingung menyusun kalimat WhatsApp agar sopan, jelas, dan tidak dianggap mendesak dosen pembimbing? Gunakan struktur dan contoh pesan siap pakai berikut.',
+                'sections' => [
+                    [
+                        'heading' => '1. Lima Etika Dasar Menghubungi Dosen via WhatsApp',
+                        'paragraphs' => [
+                            'Komunikasi yang baik sering kali memperlancar proses bimbingan jauh lebih efektif daripada yang dibayangkan mahasiswa. Pastikan lima hal sederhana ini selalu dipatuhi:',
+                        ],
+                        'bullets' => [
+                            'Perhatikan Waktu Kerja: Kirim pesan pada hari kerja (Senin–Jumat) pukul 08.00–16.00 waktu setempat, hindari akhir pekan atau malam hari.',
+                            'Struktur 4 Bagian: Salam + Permohonan Maaf Mengganggu Waktu + Identitas Lengkap (Nama, NIM, Prodi) + Tujuan Spesifik & Penutup Terima Kasih.',
+                            'Beri Nama File yang Rapi: Gunakan format "Skripsi_Bab1-3_NamaMahasiswa_NIM_Revisi2.pdf" (jangan pernah mengirim file bernama " Revisi fix banget final(2).docx").',
+                        ],
+                    ],
+                    [
+                        'heading' => '2. Template Chat Pengajuan Bimbingan & Pengiriman Revisi',
+                        'paragraphs' => [
+                            'Contoh Pengiriman Revisi: "Selamat pagi Bapak/Ibu [Nama & Gelar], mohon maaf mengganggu waktunya. Saya [Nama Lengkap], NIM [NIM], mahasiswa bimbingan skripsi Bapak/Ibu dari Program Studi [Prodi]. Izin menyampaikan bahwa saya telah memperbaiki naskah Bab I–III sesuai catatan arahan Bapak/Ibu pada bimbingan tanggal [Tanggal], khususnya terkait perapian kerangka pemikiran dan penambahan referensi jurnal terbaru. Berkas revisi izin saya lampirkan berikut. Mohon arahan Bapak/Ibu selanjutnya apabila terdapat bagian yang masih perlu disempurnakan. Terima kasih banyak Bapak/Ibu."',
+                            'Contoh Follow-Up Sopan (Setelah 4–5 Hari Kerja Belum Dibalas): "Selamat pagi Bapak/Ibu [Nama], mohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama] (NIM [NIM]), izin menindaklanjuti draf revisi Bab III yang saya kirimkan pada hari Senin lalu. Apabila minggu ini Bapak/Ibu memiliki keluangan waktu untuk jadwal bimbingan tatap muka di kampus, saya siap menyesuaikan dengan jadwal Bapak/Ibu. Terima kasih banyak atas waktunya, Bapak/Ibu."',
+                        ],
+                    ],
+                ],
+                'cta_title' => 'Ada Coretan Revisi Dosen yang Bingung Cara Memperbaikinya?',
+                'cta_desc' => 'Foto catatan revisi dosenmu dan konsultasikan langsung ke fitur Dosen AI 24 Jam di Workspace SkripsiLab AI.',
+            ],
             [
                 'slug' => 'cara-menentukan-judul-skripsi-yang-cepat-acc-dosen',
                 'category' => 'Ide & Judul Skripsi',
@@ -45,7 +621,7 @@ class BlogController extends Controller
                     [
                         'heading' => '3. Pastikan Referensi Jurnalnya Tersedia Sejak Awal',
                         'paragraphs' => [
-                            'Sebelum mengajukan judul ke dosen, siapkan minimal 3 sampai 5 jurnal ber-DOI terbitan 2021–2026 yang membahas variabel serupa. Ini membuktikan bahwa penelitianmu punya pijakan teoretis yang kuat.',
+                            'Sebelum mengajukan judul ke dosen, siapkan minimal 3 sampai 5 jurnal ber-DOI terbitan 2022–2026 yang membahas variabel serupa. Ini membuktikan bahwa penelitianmu punya pijakan teoretis yang kuat.',
                             'Di dalam workspace SkripsiLab AI, fitur Cari Judul langsung menghasilkan 10 rekomendasi judul terstruktur sesuai program studi dan 9 metode penelitian, yang bisa langsung dipadukan dengan fitur Cari Jurnal ber-DOI dari Crossref & OpenAlex.',
                         ],
                     ],
@@ -78,7 +654,7 @@ class BlogController extends Controller
                             'Gunakan kombinasi 2–4 kata kunci utama daripada kalimat panjang. Jika topikmu berbahasa Indonesia, cari juga padanan istilah bahasa Inggris untuk memperkaya literatur internasional pada tinjauan pustaka.',
                         ],
                         'bullets' => [
-                            'Filter rentang tahun 2021–2026 agar literatur tetap mutakhir sesuai syarat mayoritas kampus.',
+                            'Filter rentang tahun 2022–2026 agar literatur tetap mutakhir sesuai syarat mayoritas kampus.',
                             'Simpan tautan DOI dan metadata lengkap (penulis, volume, edisi, halaman) sejak awal membaca abstrak.',
                             'Sesuaikan gaya sitasi dengan pedoman kampus: APA 7th, Harvard, IEEE, Chicago, atau Vancouver.',
                         ],
@@ -109,7 +685,7 @@ class BlogController extends Controller
                         'heading' => '1. Standar Ukuran Kertas dan Margin 4-4-3-3 cm',
                         'paragraphs' => [
                             'Sebagian besar perguruan tinggi di Indonesia menetapkan ukuran kertas A4 (21 x 29,7 cm) dengan margin 4 cm di sisi kiri dan atas (untuk ruang penjilidan) serta 3 cm di sisi kanan dan bawah.',
-                            'Untuk tipografi, font standar yang umum dipakai adalah Times New Roman ukuran 12pt dengan jarak antarbaris 1,5 spasi pada isi bab dan 1 spasi pada halaman abstrak serta daftar pustaka.',
+                            'Untuk tipografi, font standar yang umum dipakai adalah Times New Roman ukuran 12pt dengan jarak antarbaris 1,5 atau 2 spasi pada isi bab dan 1 spasi pada halaman abstrak serta daftar pustaka.',
                         ],
                     ],
                     [
@@ -126,7 +702,7 @@ class BlogController extends Controller
                     [
                         'heading' => '3. Otomatisasi Format di SkripsiLab AI & Tools Word',
                         'paragraphs' => [
-                            'Saat mengekspor proyek di SkripsiLab AI ke Word (.docx) atau PDF (.pdf), sampul, daftar isi, daftar tabel, daftar gambar, daftar lampiran, hingga nomor halaman sudah tertata otomatis. Jika kamu sudah punya file .docx terpisah, tersedia juga tool Rapikan Skripsi Word di Workspace untuk menata ulang margin 4-4-3-3 dan pindah halaman bab tanpa mengubah satu kata pun isi naskah.',
+                            'Saat mengekspor proyek di SkripsiLab AI ke Word (.docx) atau PDF (.pdf), sampul, daftar isi, daftar tabel, daftar gambar, daftar lampiran, hingga nomor halaman sudah tertata otomatis sesuai pedoman kampusmu.',
                         ],
                     ],
                 ],
@@ -199,12 +775,12 @@ class BlogController extends Controller
                     [
                         'heading' => '3. Memakai Fitur Parafrase Akademik SkripsiLab AI',
                         'paragraphs' => [
-                            'Menu Parafrase Akademik di SkripsiLab AI dirancang khusus untuk teks ilmiah berbahasa Indonesia agar hasilnya tetap formal, mengalir natural sesuai EYD V, dan menjaga sitasi tetap utuh.',
+                            'Menu Parafrase Akademik di SkripsiLab AI dirancang khusus untuk teks ilmiah berbahasa Indonesia dengan fitur pengunci sitasi otomatis agar hasilnya tetap formal, mengalir natural sesuai EYD V, dan menjaga sitasi tetap utuh.',
                         ],
                     ],
                 ],
                 'cta_title' => 'Rapikan Kalimat Skripsimu Jadi Lebih Ilmiah',
-                'cta_desc' => 'Coba fitur Parafrase Akademik & Lab Revisi Sub-bab langsung di Workspace SkripsiLab AI.',
+                'cta_desc' => 'Coba fitur Parafrase Akademik & Cek Plagiasi langsung di Workspace SkripsiLab AI.',
             ],
             [
                 'slug' => 'tips-menjawab-pertanyaan-dosen-penguji-saat-simulasi-sidang-skripsi',
@@ -234,7 +810,7 @@ class BlogController extends Controller
                         'heading' => '2. Siapkan PPT Sidang yang Ringkas & Latihan Tanya-Jawab',
                         'paragraphs' => [
                             'Hindari memindahkan seluruh paragraf Word ke slide presentasi. Cukup tampilkan poin inti, tabel ringkas, diagram alur, dan angka hasil pengujian pada 8–12 slide yang bersih.',
-                            'Di SkripsiLab AI, kamu bisa membuat PPT Sidang otomatis dari naskah skripsimu dengan pilihan 13 tema akademik (.pptx), lalu berlatih di fitur Simulasi Sidang yang menghasilkan 5 pertanyaan penguji langsung dari isi Bab I–V naskahmu lengkap dengan skor dan contoh jawaban terbaik.',
+                            'Di SkripsiLab AI, kamu bisa membuat PPT Sidang otomatis dari naskah skripsimu dengan pilihan tema akademik (.pptx), lalu berlatih di fitur Simulasi Sidang yang menghasilkan pertanyaan penguji langsung dari isi Bab I–V naskahmu lengkap dengan skor dan contoh jawaban terbaik.',
                         ],
                     ],
                 ],
@@ -259,7 +835,14 @@ class BlogController extends Controller
             abort(404);
         }
 
-        $related = collect($articles)->where('slug', '!=', $slug)->take(3)->values()->all();
+        // Prioritaskan artikel terkait dari kategori yang sama terlebih dahulu agar internal linking SEO semakin relevan
+        $sameCategory = collect($articles)
+            ->where('slug', '!=', $slug)
+            ->where('category', $article['category']);
+        $otherCategory = collect($articles)
+            ->where('slug', '!=', $slug)
+            ->where('category', '!=', $article['category']);
+        $related = $sameCategory->concat($otherCategory)->take(3)->values()->all();
 
         return view('blog.show', compact('article', 'related'));
     }

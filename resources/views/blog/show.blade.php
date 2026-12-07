@@ -27,39 +27,54 @@
     <meta name="twitter:description" content="{{ $article['meta_description'] }}">
 
     @php
-        $articleSchema = [
-            '@context' => 'https://schema.org',
-            '@graph' => [
-                [
-                    '@type' => 'BlogPosting',
-                    'headline' => $article['title'],
-                    'description' => $article['meta_description'],
-                    'datePublished' => $article['published_at'],
-                    'dateModified' => $article['published_at'],
-                    'inLanguage' => 'id-ID',
-                    'mainEntityOfPage' => url('/blog/' . $article['slug']),
-                    'author' => [
-                        '@type' => 'Organization',
-                        'name' => 'SkripsiLab AI',
-                    ],
-                    'publisher' => [
-                        '@type' => 'Organization',
-                        'name' => 'SkripsiLab AI',
-                        'logo' => [
-                            '@type' => 'ImageObject',
-                            'url' => url('/images/logo.png?v=3'),
-                        ],
-                    ],
+        $graphItems = [
+            [
+                '@type' => 'BlogPosting',
+                'headline' => $article['title'],
+                'description' => $article['meta_description'],
+                'datePublished' => $article['published_at'],
+                'dateModified' => $article['published_at'],
+                'inLanguage' => 'id-ID',
+                'mainEntityOfPage' => url('/blog/' . $article['slug']),
+                'author' => [
+                    '@type' => 'Organization',
+                    'name' => 'SkripsiLab AI',
                 ],
-                [
-                    '@type' => 'BreadcrumbList',
-                    'itemListElement' => [
-                        ['@type' => 'ListItem', 'position' => 1, 'name' => 'Beranda', 'item' => url('/')],
-                        ['@type' => 'ListItem', 'position' => 2, 'name' => 'Blog', 'item' => url('/blog')],
-                        ['@type' => 'ListItem', 'position' => 3, 'name' => $article['title'], 'item' => url('/blog/' . $article['slug'])],
+                'publisher' => [
+                    '@type' => 'Organization',
+                    'name' => 'SkripsiLab AI',
+                    'logo' => [
+                        '@type' => 'ImageObject',
+                        'url' => url('/images/logo.png?v=3'),
                     ],
                 ],
             ],
+            [
+                '@type' => 'BreadcrumbList',
+                'itemListElement' => [
+                    ['@type' => 'ListItem', 'position' => 1, 'name' => 'Beranda', 'item' => url('/')],
+                    ['@type' => 'ListItem', 'position' => 2, 'name' => 'Blog', 'item' => url('/blog')],
+                    ['@type' => 'ListItem', 'position' => 3, 'name' => $article['title'], 'item' => url('/blog/' . $article['slug'])],
+                ],
+            ],
+        ];
+        if (!empty($article['faqs']) && is_array($article['faqs'])) {
+            $faqEntities = [];
+            foreach ($article['faqs'] as $fq) {
+                $faqEntities[] = [
+                    '@type' => 'Question',
+                    'name' => $fq['q'],
+                    'acceptedAnswer' => ['@type' => 'Answer', 'text' => $fq['a']],
+                ];
+            }
+            $graphItems[] = [
+                '@type' => 'FAQPage',
+                'mainEntity' => $faqEntities,
+            ];
+        }
+        $articleSchema = [
+            '@context' => 'https://schema.org',
+            '@graph' => $graphItems,
         ];
     @endphp
     <script type="application/ld+json">{!! json_encode($articleSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
@@ -171,12 +186,39 @@
                 </section>
             @endforeach
 
+            @if(!empty($article['faqs']))
+                <section class="art-sec" style="margin-top:26px; padding-top:20px; border-top:1px solid #f1f5f9;">
+                    <h2>Pertanyaan Umum (FAQ)</h2>
+                    <div style="display:flex; flex-direction:column; gap:12px; margin-top:12px;">
+                        @foreach($article['faqs'] as $fq)
+                            <div style="padding:14px 16px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0;">
+                                <strong style="display:block; font-size:14.5px; color:#0f172a; margin-bottom:4px;">{{ $fq['q'] }}</strong>
+                                <p style="margin:0; font-size:14px; color:#475569;">{{ $fq['a'] }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                </section>
+            @endif
+
+            @php
+                $prefillParams = [];
+                if (!empty($article['prefill']) && is_array($article['prefill'])) {
+                    $prefillParams = array_filter([
+                        'prefill_judul' => $article['prefill']['judul'] ?? null,
+                        'prefill_prodi' => $article['prefill']['prodi'] ?? null,
+                        'prefill_metode' => $article['prefill']['metode'] ?? null,
+                    ]);
+                }
+                $ctaHref = auth()->check()
+                    ? route('app.create', $prefillParams)
+                    : route('register', $prefillParams);
+            @endphp
             <div class="cta-box">
                 <div>
                     <strong>{{ $article['cta_title'] }}</strong>
                     <p>{{ $article['cta_desc'] }}</p>
                 </div>
-                <a href="{{ auth()->check() ? route('app.create') : route('register') }}" class="btn btn-primary">
+                <a href="{{ $ctaHref }}" class="btn btn-primary">
                     {{ auth()->check() ? 'Buka Workspace →' : 'Coba Gratis Sekarang →' }}
                 </a>
             </div>

@@ -31,6 +31,15 @@
         content="Pelajari cara menyusun proposal &amp; skripsi lebih terstruktur dari penentuan judul hingga sidang.">
 
     @php
+        $itemListElements = [];
+        foreach ($articles as $idxPos => $artItem) {
+            $itemListElements[] = [
+                '@type' => 'ListItem',
+                'position' => $idxPos + 1,
+                'name' => $artItem['title'],
+                'url' => url('/blog/' . $artItem['slug']),
+            ];
+        }
         $blogCollectionSchema = [
             '@context' => 'https://schema.org',
             '@graph' => [
@@ -39,7 +48,13 @@
                     'name' => 'Blog SkripsiLab AI',
                     'url' => url('/blog'),
                     'inLanguage' => 'id-ID',
-                    'description' => 'Artikel panduan dan tips penyusunan proposal skripsi, penulisan Bab I–V, pencarian jurnal ber-DOI, format Word/PDF, dan persiapan sidang.',
+                    'description' => 'Artikel panduan, contoh judul skripsi semua jurusan, penyusunan proposal Bab I–III, skripsi Bab I–V, olah data statistik, pencarian jurnal ber-DOI, dan persiapan sidang.',
+                ],
+                [
+                    '@type' => 'ItemList',
+                    'name' => 'Daftar Artikel Panduan & Contoh Judul Skripsi',
+                    'numberOfItems' => count($itemListElements),
+                    'itemListElement' => $itemListElements,
                 ],
                 [
                     '@type' => 'BreadcrumbList',
@@ -50,6 +65,7 @@
                 ],
             ],
         ];
+        $blogCategories = array_values(array_unique(array_column($articles, 'category')));
     @endphp
     <script type="application/ld+json">{!! json_encode($blogCollectionSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
 
@@ -127,9 +143,26 @@
         </section>
 
         <section class="container">
-            <div class="blog-grid">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:22px;">
+                <div style="display:flex; flex-wrap:wrap; gap:8px;" role="tablist" aria-label="Filter Kategori Artikel">
+                    <button type="button" class="blog-cat-chip active" data-cat="all" onclick="filterBlogArticles('all', this)"
+                        style="padding:7px 14px; border-radius:999px; border:1px solid #2563eb; background:#2563eb; color:#fff; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit;">
+                        Semua ({{ count($articles) }})
+                    </button>
+                    @foreach($blogCategories as $catName)
+                        <button type="button" class="blog-cat-chip" data-cat="{{ $catName }}" onclick="filterBlogArticles(@json($catName), this)"
+                            style="padding:7px 14px; border-radius:999px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit;">
+                            {{ $catName }}
+                        </button>
+                    @endforeach
+                </div>
+                <input type="search" id="blog-search-input" oninput="filterBlogArticles()" placeholder="Cari jurusan atau topik skripsi..."
+                    style="padding:8px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; font-size:13px; min-width:230px; flex:0 1 270px; font-family:inherit; outline:none;">
+            </div>
+
+            <div class="blog-grid" id="blog-articles-grid">
                 @foreach($articles as $art)
-                    <a href="{{ route('blog.show', $art['slug']) }}" class="blog-card">
+                    <a href="{{ route('blog.show', $art['slug']) }}" class="blog-card" data-category="{{ $art['category'] }}">
                         <div>
                             <div class="card-top">
                                 <span class="cat-badge">{{ $art['category'] }}</span>
@@ -148,6 +181,28 @@
         </section>
     </main>
 
+    <script>
+        let activeBlogCat = 'all';
+        function filterBlogArticles(cat, btnEl) {
+            if (typeof cat === 'string') {
+                activeBlogCat = cat;
+                document.querySelectorAll('.blog-cat-chip').forEach((b) => {
+                    const isAct = b === btnEl;
+                    b.style.background = isAct ? '#2563eb' : '#fff';
+                    b.style.color = isAct ? '#fff' : '#334155';
+                    b.style.borderColor = isAct ? '#2563eb' : '#cbd5e1';
+                });
+            }
+            const q = (document.getElementById('blog-search-input')?.value || '').trim().toLowerCase();
+            document.querySelectorAll('#blog-articles-grid .blog-card').forEach((card) => {
+                const cCat = card.getAttribute('data-category') || '';
+                const txt = (card.textContent || '').toLowerCase();
+                const matchCat = (activeBlogCat === 'all' || cCat === activeBlogCat);
+                const matchQ = (!q || txt.includes(q));
+                card.style.display = (matchCat && matchQ) ? 'flex' : 'none';
+            });
+        }
+    </script>
     @include('partials.public_footer')
 </body>
 </html>
