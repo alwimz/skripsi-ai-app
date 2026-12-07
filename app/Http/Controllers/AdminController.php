@@ -243,6 +243,29 @@ class AdminController extends Controller
         return back()->with('success', "Paket {$plan['name']} berhasil diaktifkan untuk {$user->name}.");
     }
 
+    /**
+     * Pulihkan 1 slot kuota naskah yang terpakai (misalnya saat user menghapus draf kosong).
+     */
+    public function restoreUserQuota(Request $request, $id)
+    {
+        if (!$this->isAdminAuthorized($request)) {
+            abort(403);
+        }
+        $this->billing->ensureSchema();
+        $user = User::findOrFail($id);
+
+        $affected = DB::table('users')
+            ->where('id', $user->id)
+            ->whereRaw('COALESCE(project_quota_used, 0) > 0')
+            ->decrement('project_quota_used');
+
+        if ($affected < 1) {
+            return back()->with('info', "Kuota terpakai {$user->name} sudah 0.");
+        }
+
+        return back()->with('success', "1 kuota naskah untuk {$user->name} berhasil dipulihkan.");
+    }
+
     public function markWithdrawalPaid(Request $request, $id)
     {
         if (!$this->isAdminAuthorized($request)) {

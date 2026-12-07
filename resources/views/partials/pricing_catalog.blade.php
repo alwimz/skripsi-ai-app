@@ -1,6 +1,12 @@
 @php
-    $plansList = $plans ?? app(\App\Services\BillingService::class)->getPlans(true);
+    $billingService = app(\App\Services\BillingService::class);
+    $plansList = $plans ?? $billingService->getPlans(true);
+    if (empty($billingSummary) && auth()->check()) {
+        $billingSummary = $billingService->getUserSummary(auth()->user(), false);
+    }
     $activeCode = $billingSummary['plan_code'] ?? (auth()->check() ? (auth()->user()->plan_code ?? 'free') : null);
+    $rawPlanCode = auth()->check() ? (string) (auth()->user()->plan_code ?? 'free') : null;
+    $isPaidActive = !empty($billingSummary['is_paid_active']);
     $isAdminUser = $billingSummary['is_admin'] ?? false;
     $quotaPlans = array_filter($plansList, fn($p) => in_array($p['group'] ?? '', ['free', 'quota'], true));
     $unlimitedPlans = array_filter($plansList, fn($p) => ($p['group'] ?? '') === 'unlimited');
@@ -337,9 +343,16 @@
                     @endauth
                 @else
                     @auth
+                        @php
+                            $btnLabel = ($isCurrent && $isPaidActive)
+                                ? 'Perpanjang / Tambah Kuota'
+                                : ($rawPlanCode === $p['code'] && !$isPaidActive
+                                    ? 'Aktifkan Lagi ' . $p['name']
+                                    : 'Pilih ' . $p['name']);
+                        @endphp
                         <button type="button" class="sl-plan-btn primary"
                             onclick="startPakasirCheckout('{{ $p['code'] }}')">
-                            <span>Pilih {{ $p['name'] }}</span>
+                            <span>{{ $btnLabel }}</span>
                         </button>
                     @else
                         <a href="{{ route('register') }}" class="sl-plan-btn primary">
@@ -411,9 +424,16 @@
 
             <div>
                 @auth
+                    @php
+                        $btnLabelUnlim = ($isCurrent && $isPaidActive)
+                            ? 'Perpanjang ' . $p['name']
+                            : ($rawPlanCode === $p['code'] && !$isPaidActive
+                                ? 'Aktifkan Lagi ' . $p['name']
+                                : 'Pilih ' . $p['name']);
+                    @endphp
                     <button type="button" class="sl-plan-btn primary"
                         onclick="startPakasirCheckout('{{ $p['code'] }}')">
-                        <span>Pilih {{ $p['name'] }}</span>
+                        <span>{{ $btnLabelUnlim }}</span>
                     </button>
                 @else
                     <a href="{{ route('register') }}" class="sl-plan-btn primary">

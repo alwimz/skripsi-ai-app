@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Project;
 use App\Models\User;
 use App\Services\BillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -378,5 +379,181 @@ class GrowthUpgradeTest extends TestCase
         $r4->assertStatus(200);
         $this->assertSame('iloveimg', $r4->headers->get('X-Converter-Engine'));
         $this->assertStringStartsWith("\x89PNG", $r4->getContent());
+    }
+
+    public function test_deleting_unused_unlocked_project_refunds_quota_while_used_project_keeps_quota_and_admin_can_restore(): void
+    {
+        $billing = app(BillingService::class);
+        $user = User::factory()->create(['plan_code' => 'free']);
+
+        $emptyDraft = Project::create([
+            'user_id' => $user->id,
+            'judul' => 'Draf Awal Kosong',
+            'prodi' => 'Manajemen',
+            'metode_penelitian' => 'Kuantitatif',
+            'is_full_unlocked' => false,
+        ]);
+
+        // Aktivasi Starter otomatis membuka 1 draf yang sudah ada (quota_used = 1, limit = 1)
+        $billing->activatePackageForUser($user, 'starter');
+        $user->refresh();
+        $this->assertSame(1, (int) $user->project_quota_limit);
+        $this->assertSame(1, (int) $user->project_quota_used);
+        $this->assertSame(0, $billing->remainingProjectQuota($user));
+
+        // Hapus draf yang belum pernah generate Bab II-V -> kuota wajib kembali ke sisa 1 (used = 0)
+        $this->actingAs($user)
+            ->delete(route('project.delete', ['id' => $emptyDraft->id]))
+            ->assertRedirect();
+
+        $user->refresh();
+        $this->assertSame(0, Project::where('user_id', $user->id)->count());
+        $this->assertSame(0, (int) $user->project_quota_used);
+        $this->assertSame(1, $billing->remainingProjectQuota($user));
+
+        // Buat proyek baru dan isi Bab II -> kuota terpakai; jika dihapus tidak dikembalikan agar tidak disalahgunakan
+        $usedProj = Project::create([
+            'user_id' => $user->id,
+            'judul' => 'Skripsi Terpakai Bab II',
+            'prodi' => 'Informatika',
+            'metode_penelitian' => 'Kuantitatif',
+            'bab2_content' => '2.1 Tinjauan Pustaka yang sudah digenerate penuh.',
+            'is_full_unlocked' => false,
+        ]);
+        $this->assertTrue($billing->canGenerateChapter($user, $usedProj, 'bab2')['allowed']);
+        $user->refresh();
+        $this->assertSame(1, (int) $user->project_quota_used);
+
+        $this->actingAs($user)
+            ->delete(route('project.delete', ['id' => $usedProj->id]))
+            ->assertRedirect();
+        $user->refresh();
+        $this->assertSame(1, (int) $user->project_quota_used);
+
+        // Admin tetap bisa memulihkan +1 kuota manual dari panel admin
+        $this->post(route('admin.login'), ['pin' => 'admin123'])->assertRedirect(route('admin.dashboard'));
+        $this->post(route('admin.users.restoreQuota', ['id' => $user->id]))
+            ->assertRedirect();
+        $user->refresh();
+        $this->assertSame(0, (int) $user->project_quota_used);
+        $this->assertSame(1, $billing->remainingProjectQuota($user));
+    }
+
+    public function test_expired_plan_allows_repurchasing_same_package_upgrading_or_downgrading(): void
+    {
+        $billing = app(BillingService::class);
+        $user = User::factory()->create([
+            'plan_code' => 'starter',
+            'project_quota_limit' => 1,
+            'project_quota_used' => 1,
+            'plan_expires_at' => now()->subDays(2),
+        ]);
+
+        $summary = $billing->getUserSummary($user, false);
+        $this->assertFalse($summary['is_paid_active']);
+        $this->assertSame('free', $summary['plan_code']);
+
+        // Tombol Paket Starter tetap aktif & bisa diklik ulang di halaman /paket
+        $this->actingAs($user)
+            ->get(route('billing.plans'))
+            ->assertStatus(200)
+            ->assertSee('Aktifkan Lagi Paket Starter (1 Naskah)', false)
+            ->assertSee("startPakasirCheckout('starter')", false);
+
+        // Membeli ulang Paket A (Starter) setelah masa aktif habis memberi kuota baru +1 & durasi baru 30 hari
+        $billing->activatePackageForUser($user, 'starter');
+        $user->refresh();
+        $this->assertSame('starter', $user->plan_code);
+        $this->assertSame(2, (int) $user->project_quota_limit);
+        $this->assertSame(1, (int) $user->project_quota_used);
+        $this->assertSame(1, $billing->remainingProjectQuota($user));
+        $this->assertTrue(\Carbon\Carbon::parse($user->plan_expires_at)->isFuture());
+
+        // Upgrade ke Paket Hemat saat masih aktif -> kuota terakumulasi & tier naik ke hemat
+        $billing->activatePackageForUser($user, 'hemat');
+        $user->refresh();
+        $this->assertSame('hemat', $user->plan_code);
+        $this->assertSame(4, $billing->remainingProjectQuota($user));
+
+        // Downgrade dari Unlimited expired -> Starter juga berjalan normal
+        $unlimUser = User::factory()->create([
+            'plan_code' => 'unlimited_1m',
+            'plan_expires_at' => now()->subDay(),
+        ]);
+        $billing->activatePackageForUser($unlimUser, 'starter');
+        $unlimUser->refresh();
+        $this->assertSame('starter', $unlimUser->plan_code);
+        $this->assertSame(1, $billing->remainingProjectQuota($unlimUser));
+    }
+
+    public function test_free_tier_can_download_docx_once_and_pdf_once_while_blocking_second_attempt_and_expired_paid(): void
+    {
+        $freeUser = User::factory()->create(['plan_code' => 'free']);
+        $project = Project::create([
+            'user_id' => $freeUser->id,
+            'judul' => 'Uji Coba Ekspor Word dan PDF Gratis',
+            'prodi' => 'Teknik Informatika',
+            'metode_penelitian' => 'Kuantitatif',
+            'bab1_content' => "1.1 Latar Belakang\nParagraf uji coba Bab I untuk memeriksa hasil Word dan PDF.",
+            'daftar_pustaka' => "Surya, B. (2024). Jurnal Uji. 1(1), 1-10.",
+            'is_full_unlocked' => false,
+        ]);
+
+        // Halaman workspace menampilkan indikator coba gratis 1x Word & 1x PDF
+        $this->actingAs($freeUser)
+            ->get(route('app.index', ['id' => $project->id]))
+            ->assertStatus(200)
+            ->assertSee('Coba Unduh Gratis: Word 1/1 · PDF 1/1', false);
+
+        // Unduh Word ke-1 berhasil
+        $w1 = $this->actingAs($freeUser)->get(route('app.downloadDocx', ['id' => $project->id]));
+        $w1->assertStatus(200);
+        $this->assertStringStartsWith("PK\x03\x04", file_get_contents($w1->getFile()->getPathname()));
+
+        // Unduh Word ke-2 ditolak (402 free_download_limit)
+        $w2 = $this->actingAs($freeUser)->getJson(route('app.downloadDocx', ['id' => $project->id]));
+        $w2->assertStatus(402)->assertJson([
+            'status' => 'upgrade_required',
+            'reason' => 'free_download_limit',
+        ]);
+
+        // Unduh PDF ke-1 berhasil
+        ob_start();
+        $p1 = $this->actingAs($freeUser)->get(route('project.download.pdf', ['id' => $project->id]));
+        $streamedPdf = (string) ob_get_clean();
+        $p1->assertStatus(200);
+        $pdfBody = $p1->getContent() !== '' ? $p1->getContent() : $streamedPdf;
+        $this->assertStringStartsWith('%PDF-', $pdfBody);
+
+        // Unduh PDF ke-2 ditolak (402 free_download_limit)
+        $p2 = $this->actingAs($freeUser)->getJson(route('project.download.pdf', ['id' => $project->id]));
+        $p2->assertStatus(402)->assertJson([
+            'status' => 'upgrade_required',
+            'reason' => 'free_download_limit',
+        ]);
+
+        // Proyek berbayar yang masa aktifnya sudah habis tidak boleh bocor lewat jatah gratis
+        $expiredPaidUser = User::factory()->create([
+            'plan_code' => 'starter',
+            'project_quota_limit' => 1,
+            'project_quota_used' => 1,
+            'plan_expires_at' => now()->subDay(),
+        ]);
+        $paidProj = Project::create([
+            'user_id' => $expiredPaidUser->id,
+            'judul' => 'Naskah Berbayar Expired',
+            'prodi' => 'Manajemen',
+            'metode_penelitian' => 'Kuantitatif',
+            'bab2_content' => '2.1 Tinjauan Pustaka Lengkap',
+            'is_full_unlocked' => true,
+        ]);
+
+        $this->actingAs($expiredPaidUser)
+            ->getJson(route('app.downloadDocx', ['id' => $paidProj->id]))
+            ->assertStatus(402)
+            ->assertJson([
+                'status' => 'upgrade_required',
+                'reason' => 'plan_expired',
+            ]);
     }
 }

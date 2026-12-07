@@ -20,6 +20,10 @@
     $unlockedCount = (int) ($bs['unlocked_projects_count'] ?? 0);
     $totalProjectsCount = (int) ($bs['total_projects_count'] ?? $unlockedCount);
     $freeUsage = $bs['free_tool_usage'] ?? [];
+    $freeDownloadStatus = $bs['free_download_status'] ?? [
+        'docx_remaining' => max(0, 1 - (int) ($freeUsage['download_docx'] ?? 0)),
+        'pdf_remaining' => max(0, 1 - (int) ($freeUsage['download_pdf'] ?? 0)),
+    ];
     $toolQuotaStatus = $bs['tool_quota_status'] ?? [];
 
     $toolItems = [
@@ -337,8 +341,8 @@
                 <div class="sl-quota-val" style="color: #4ade80;">Unlimited</div>
                 <div class="sl-quota-sub">Semua paket berlangganan bebas unduh ({{ $remainingDays ?? 30 }} hari)</div>
             @else
-                <div class="sl-quota-val">Siap setelah aktif paket</div>
-                <div class="sl-quota-sub">Draf Anda tersimpan otomatis</div>
+                <div class="sl-quota-val">Word {{ $freeDownloadStatus['docx_remaining'] ?? 0 }}/1 · PDF {{ $freeDownloadStatus['pdf_remaining'] ?? 0 }}/1</div>
+                <div class="sl-quota-sub">Coba unduh 1x gratis · Draf tersimpan</div>
             @endif
         </div>
     </div>
@@ -392,7 +396,7 @@
             </div>
             <div class="sl-feat-chip">
                 <span class="sl-feat-chip-name">Unduh Word &amp; PDF</span>
-                <span class="sl-feat-chip-val ok">{{ $bsPaid ? 'Unlimited' : 'Setelah Aktif' }}</span>
+                <span class="sl-feat-chip-val ok">{{ $bsPaid ? 'Unlimited' : 'Word ' . ($freeDownloadStatus['docx_remaining'] ?? 0) . '/1 · PDF ' . ($freeDownloadStatus['pdf_remaining'] ?? 0) . '/1' }}</span>
             </div>
             <div class="sl-feat-chip">
                 <span class="sl-feat-chip-name">Konsultasi Dosen AI</span>

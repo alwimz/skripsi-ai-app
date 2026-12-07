@@ -656,6 +656,9 @@
                                     <span class="badge-projects">
                                         {{ $u->projects_count ?? 0 }} Proyek
                                     </span>
+                                    @if((int) ($u->project_quota_used ?? 0) > (int) ($u->projects_count ?? 0))
+                                        <div style="font-size:10.5px; color:#fbbf24; margin-top:3px;">Terpakai tanpa draf aktif</div>
+                                    @endif
                                 </td>
                                 <td>
                                     <div class="date-main">
@@ -666,15 +669,23 @@
                                     </div>
                                 </td>
                                 <td style="text-align: right;">
-                                    <form action="{{ route('admin.users.plan', ['id' => $u->id]) }}" method="POST" style="display:inline-flex; gap:6px; align-items:center;">
-                                        @csrf
-                                        <select name="plan_code" style="padding:5px 8px; border-radius:7px; border:1px solid rgba(255,255,255,0.16); background:#0f172a; color:#f8fafc; font-size:11.5px;">
-                                            @foreach(($plans ?? []) as $pCode => $pInfo)
-                                                <option value="{{ $pCode }}" {{ $uPlan === $pCode ? 'selected' : '' }}>{{ $pInfo['name'] }}</option>
-                                            @endforeach
-                                        </select>
-                                        <button type="submit" style="padding:5px 10px; border-radius:7px; border:none; background:#4f46e5; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">Simpan</button>
-                                    </form>
+                                    <div style="display:inline-flex; gap:6px; align-items:center; justify-content:flex-end; flex-wrap:wrap;">
+                                        @if((int) ($u->project_quota_used ?? 0) > 0 && in_array($uPlan, ['starter', 'hemat'], true))
+                                            <form action="{{ route('admin.users.restoreQuota', ['id' => $u->id]) }}" method="POST" style="display:inline;">
+                                                @csrf
+                                                <button type="submit" title="Kembalikan 1 slot kuota terpakai" style="padding:5px 9px; border-radius:7px; border:1px solid rgba(251,191,36,0.4); background:rgba(245,158,11,0.16); color:#fcd34d; font-size:11px; font-weight:700; cursor:pointer;">+1 Kuota</button>
+                                            </form>
+                                        @endif
+                                        <form action="{{ route('admin.users.plan', ['id' => $u->id]) }}" method="POST" style="display:inline-flex; gap:6px; align-items:center;">
+                                            @csrf
+                                            <select name="plan_code" style="padding:5px 8px; border-radius:7px; border:1px solid rgba(255,255,255,0.16); background:#0f172a; color:#f8fafc; font-size:11.5px;">
+                                                @foreach(($plans ?? []) as $pCode => $pInfo)
+                                                    <option value="{{ $pCode }}" {{ $uPlan === $pCode ? 'selected' : '' }}>{{ $pInfo['name'] }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="submit" style="padding:5px 10px; border-radius:7px; border:none; background:#4f46e5; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">Simpan</button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

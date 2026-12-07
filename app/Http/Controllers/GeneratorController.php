@@ -3370,8 +3370,19 @@ class GeneratorController extends Controller
     public function deleteProject($id)
     {
         $project = Project::where('user_id', Auth::id())->findOrFail($id);
-        $project->delete();
-        return redirect()->route('app.create', ['tab' => 'projects'])->with('success', 'Proyek berhasil dihapus.');
+        $refunded = \Illuminate\Support\Facades\DB::transaction(function () use ($project): bool {
+            $lockedProj = Project::where('user_id', Auth::id())->lockForUpdate()->findOrFail($project->id);
+            $user = Auth::user();
+            $didRefund = $user ? $this->billing()->refundUnusedProjectQuota($user, $lockedProj) : false;
+            $lockedProj->delete();
+            return $didRefund;
+        });
+
+        $msg = $refunded
+            ? 'Proyek berhasil dihapus dan 1 kuota naskah yang belum terpakai telah dikembalikan.'
+            : 'Proyek berhasil dihapus.';
+
+        return redirect()->route('app.create', ['tab' => 'projects'])->with('success', $msg);
     }
 
     public function generatorIndex($id)
@@ -3418,8 +3429,11 @@ class GeneratorController extends Controller
         $billingSummary = $authUser ? $this->billing()->getUserSummary($authUser, false) : null;
         $plans = $this->billing()->getPlans(false);
         $projectUnlocked = $authUser ? ($this->billing()->isAdminUser($authUser) || $this->billing()->isUnlimitedActive($authUser) || !empty($project->is_full_unlocked)) : false;
+        $freeDownloadStatus = $authUser
+            ? ($billingSummary['free_download_status'] ?? $this->billing()->getFreeDownloadStatus($authUser))
+            : ['docx_used' => 0, 'docx_remaining' => 1, 'pdf_used' => 0, 'pdf_remaining' => 1];
 
-        return $this->applyNoStoreHeaders(response()->view('generator', compact('project', 'history', 'meta', 'billingSummary', 'plans', 'projectUnlocked')));
+        return $this->applyNoStoreHeaders(response()->view('generator', compact('project', 'history', 'meta', 'billingSummary', 'plans', 'projectUnlocked', 'freeDownloadStatus')));
     }
 
     public function syncProjectState($id)
@@ -3443,6 +3457,9 @@ class GeneratorController extends Controller
         ];
         $authUser = Auth::user();
         $unlocked = $authUser ? ($this->billing()->isAdminUser($authUser) || $this->billing()->isUnlimitedActive($authUser) || !empty($project->is_full_unlocked)) : false;
+        $freeDownloadStatus = $authUser
+            ? $this->billing()->getFreeDownloadStatus($authUser)
+            : ['docx_used' => 0, 'docx_remaining' => 1, 'pdf_used' => 0, 'pdf_remaining' => 1];
         $stateHash = md5((string) json_encode([$chapters, $meta, $project->judul, $project->prodi, $unlocked], JSON_UNESCAPED_UNICODE));
 
         return $this->applyNoStoreHeaders(response()->json([
@@ -3454,6 +3471,7 @@ class GeneratorController extends Controller
             'chapters' => $chapters,
             'meta' => $meta,
             'project_unlocked' => $unlocked,
+            'free_download_status' => $freeDownloadStatus,
         ]));
     }
 
@@ -7788,8 +7806,9 @@ ATURAN REVISI (SANGAT KETAT):
         $project = Project::where('user_id', Auth::id())->findOrFail($id);
         app(\App\Services\TargetedStructureRepairService::class)->repairIfTargetProject($project, Auth::user());
         $authUser = Auth::user();
+        $dlGate = null;
         if ($authUser) {
-            $dlGate = $this->billing()->canDownloadProject($authUser, $project);
+            $dlGate = $this->billing()->reserveProjectDownload($authUser, $project, 'docx');
             if (empty($dlGate['allowed'])) {
                 if ($request->expectsJson()) {
                     return response()->json([
@@ -7802,65 +7821,72 @@ ATURAN REVISI (SANGAT KETAT):
                     ->with('upgrade_modal', $dlGate['message']);
             }
         }
-        $meta = $this->getProjectMeta($project);
-        $defaultIdentity = $this->getDefaultUserIdentity(Auth::id());
-        foreach (['nama', 'nim', 'kampus', 'fakultas', 'logo_base64'] as $field) {
-            if (empty($meta[$field]) && !empty($defaultIdentity[$field])) {
-                $meta[$field] = $defaultIdentity[$field];
-            }
-        }
-
-        if (!empty($project->bab4_content) && (empty($project->bab5_content) || strlen(trim(strip_tags($project->bab5_content))) < 120)) {
-            $project->bab5_content = $this->buildDefaultBab5Content($project);
-            $project->save();
-        }
-
-        $hasMathUpdate = false;
-        foreach (['bab1_content', 'bab2_content', 'bab3_content', 'bab4_content', 'bab5_content'] as $col) {
-            if (!empty($project->$col) && (str_contains($project->$col, '\frac') || str_contains($project->$col, '\hat') || str_contains($project->$col, '{,}') || str_contains($project->$col, '$'))) {
-                $project->$col = $this->formatAcademicMathText($project->$col);
-                $hasMathUpdate = true;
-            }
-            if ($col !== 'bab5_content' && !empty($project->$col)) {
-                [$cleanBody, $extractedDp] = $this->stripEmbeddedDaftarPustaka((string) $project->$col);
-                if ($cleanBody !== $project->$col) {
-                    $project->$col = $cleanBody;
-                    if (empty(trim((string) $project->daftar_pustaka)) && $extractedDp !== '') {
-                        $project->daftar_pustaka = $extractedDp;
-                    }
-                    $hasMathUpdate = true;
+        try {
+            $meta = $this->getProjectMeta($project);
+            $defaultIdentity = $this->getDefaultUserIdentity(Auth::id());
+            foreach (['nama', 'nim', 'kampus', 'fakultas', 'logo_base64'] as $field) {
+                if (empty($meta[$field]) && !empty($defaultIdentity[$field])) {
+                    $meta[$field] = $defaultIdentity[$field];
                 }
             }
-        }
-        if ($hasMathUpdate) {
-            $project->save();
-        }
 
-        $logoPath = $this->resolveLogoTempPath($request, $meta);
-
-        $phpWord = $this->createPhpWordDocument($project, $request, $logoPath, $meta);
-        $filename = 'Naskah_' . Str::slug(substr($project->judul, 0, 28), '_') . '.docx';
-
-        $tmpDir = rtrim(sys_get_temp_dir(), '/\\');
-        Settings::setTempDir($tmpDir);
-        $path = $tmpDir . '/' . $filename;
-
-        $writer = IOFactory::createWriter($phpWord, 'Word2007');
-        $writer->save($path);
-        $this->postProcessDocxOutline($path);
-
-        foreach ($this->docxTempFiles as $tmp) {
-            if ($tmp && file_exists($tmp)) {
-                @unlink($tmp);
+            if (!empty($project->bab4_content) && (empty($project->bab5_content) || strlen(trim(strip_tags($project->bab5_content))) < 120)) {
+                $project->bab5_content = $this->buildDefaultBab5Content($project);
+                $project->save();
             }
-        }
-        $this->docxTempFiles = [];
 
-        if ($logoPath && file_exists($logoPath)) {
-            @unlink($logoPath);
-        }
+            $hasMathUpdate = false;
+            foreach (['bab1_content', 'bab2_content', 'bab3_content', 'bab4_content', 'bab5_content'] as $col) {
+                if (!empty($project->$col) && (str_contains($project->$col, '\frac') || str_contains($project->$col, '\hat') || str_contains($project->$col, '{,}') || str_contains($project->$col, '$'))) {
+                    $project->$col = $this->formatAcademicMathText($project->$col);
+                    $hasMathUpdate = true;
+                }
+                if ($col !== 'bab5_content' && !empty($project->$col)) {
+                    [$cleanBody, $extractedDp] = $this->stripEmbeddedDaftarPustaka((string) $project->$col);
+                    if ($cleanBody !== $project->$col) {
+                        $project->$col = $cleanBody;
+                        if (empty(trim((string) $project->daftar_pustaka)) && $extractedDp !== '') {
+                            $project->daftar_pustaka = $extractedDp;
+                        }
+                        $hasMathUpdate = true;
+                    }
+                }
+            }
+            if ($hasMathUpdate) {
+                $project->save();
+            }
 
-        return response()->download($path, $filename)->deleteFileAfterSend(true);
+            $logoPath = $this->resolveLogoTempPath($request, $meta);
+
+            $phpWord = $this->createPhpWordDocument($project, $request, $logoPath, $meta);
+            $filename = 'Naskah_' . Str::slug(substr($project->judul, 0, 28), '_') . '.docx';
+
+            $tmpDir = rtrim(sys_get_temp_dir(), '/\\');
+            Settings::setTempDir($tmpDir);
+            $path = $tmpDir . '/' . $filename;
+
+            $writer = IOFactory::createWriter($phpWord, 'Word2007');
+            $writer->save($path);
+            $this->postProcessDocxOutline($path);
+
+            foreach ($this->docxTempFiles as $tmp) {
+                if ($tmp && file_exists($tmp)) {
+                    @unlink($tmp);
+                }
+            }
+            $this->docxTempFiles = [];
+
+            if ($logoPath && file_exists($logoPath)) {
+                @unlink($logoPath);
+            }
+
+            return response()->download($path, $filename)->deleteFileAfterSend(true);
+        } catch (\Throwable $e) {
+            if ($authUser && !empty($dlGate['reserved']) && !empty($dlGate['tool_key'])) {
+                $this->billing()->releaseToolReservation($authUser, $dlGate['tool_key'], 'free');
+            }
+            throw $e;
+        }
     }
 
     private function postProcessDocxOutline(string $docxPath): void
@@ -7972,8 +7998,9 @@ ATURAN REVISI (SANGAT KETAT):
         $project = Project::where('user_id', Auth::id())->findOrFail($id);
         app(\App\Services\TargetedStructureRepairService::class)->repairIfTargetProject($project, Auth::user());
         $authUser = Auth::user();
+        $dlGate = null;
         if ($authUser) {
-            $dlGate = $this->billing()->canDownloadProject($authUser, $project);
+            $dlGate = $this->billing()->reserveProjectDownload($authUser, $project, 'pdf');
             if (empty($dlGate['allowed'])) {
                 if ($request->expectsJson()) {
                     return response()->json([
@@ -7986,15 +8013,22 @@ ATURAN REVISI (SANGAT KETAT):
                     ->with('upgrade_modal', $dlGate['message']);
             }
         }
-        $meta = $this->getProjectMeta($project);
-        $defaultIdentity = $this->getDefaultUserIdentity(Auth::id());
-        foreach (['nama', 'nim', 'kampus', 'fakultas', 'logo_base64'] as $field) {
-            if (empty($meta[$field]) && !empty($defaultIdentity[$field])) {
-                $meta[$field] = $defaultIdentity[$field];
+        try {
+            $meta = $this->getProjectMeta($project);
+            $defaultIdentity = $this->getDefaultUserIdentity(Auth::id());
+            foreach (['nama', 'nim', 'kampus', 'fakultas', 'logo_base64'] as $field) {
+                if (empty($meta[$field]) && !empty($defaultIdentity[$field])) {
+                    $meta[$field] = $defaultIdentity[$field];
+                }
             }
-        }
 
-        return $this->renderAndStreamProjectPdf($project, $request, $meta, true);
+            return $this->renderAndStreamProjectPdf($project, $request, $meta, true);
+        } catch (\Throwable $e) {
+            if ($authUser && !empty($dlGate['reserved']) && !empty($dlGate['tool_key'])) {
+                $this->billing()->releaseToolReservation($authUser, $dlGate['tool_key'], 'free');
+            }
+            throw $e;
+        }
     }
 
     protected function renderAndStreamProjectPdf(Project $project, Request $request, array $meta, bool $allowMutate = true)

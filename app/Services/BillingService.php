@@ -88,11 +88,12 @@ class BillingService
                 'duration_days' => 0,
                 'is_unlimited' => false,
                 'sold_count' => 12400,
-                'summary_title' => '1 Proyek Uji Coba + Sampul, Bab I & Pustaka',
-                'summary_desc' => 'Cari Judul & Jurnal Unlimited, plus 1x coba fitur AI.',
+                'summary_title' => '1 Proyek Uji Coba + Unduh 1x Word & PDF',
+                'summary_desc' => 'Sampul, Bab I, Pustaka + Coba Unduh 1x Word/PDF & AI Tools 1x.',
                 'tagline' => 'Coba gratis sebelum memilih paket.',
                 'features' => [
                     '1 proyek (Sampul, Bab 1 & Pustaka)',
+                    'Coba Unduh Word (.docx) & PDF (masing-masing 1x)',
                     'Sitasi otomatis ber-DOI',
                     'Cari Judul & Jurnal (Gratis Unlimited)',
                     'Parafrase AI (1x coba)',
@@ -742,17 +743,72 @@ class BillingService
         ];
     }
 
-    public function canDownloadProject(User $user, Project $project): array
+    /**
+     * Kembalikan 1 slot kuota berbayar jika proyek yang dihapus belum pernah digunakan untuk menyusun Bab II–V.
+     */
+    public function refundUnusedProjectQuota(User $user, Project $project): bool
     {
         $this->ensureSchema();
+        if (empty($project->is_full_unlocked) || $this->isAdminUser($user) || $this->isUnlimitedActive($user)) {
+            return false;
+        }
+
+        if (!empty($user->plan_expires_at)) {
+            try {
+                if (Carbon::parse($user->plan_expires_at)->isPast()) {
+                    return false;
+                }
+            } catch (Throwable $e) {
+                return false;
+            }
+        }
+
+        foreach (['bab2_content', 'bab3_content', 'bab4_content', 'bab5_content'] as $col) {
+            if (trim((string) ($project->{$col} ?? '')) !== '') {
+                return false;
+            }
+        }
+
+        $affected = DB::table('users')
+            ->where('id', $user->id)
+            ->whereRaw('COALESCE(project_quota_used, 0) > 0')
+            ->decrement('project_quota_used');
+
+        if ($affected > 0) {
+            $user->refresh();
+            return true;
+        }
+
+        return false;
+    }
+
+    public function getFreeDownloadStatus(User $user): array
+    {
+        $usage = $this->getFreeToolUsage($user);
+        $docxUsed = max(0, (int) ($usage['download_docx'] ?? 0));
+        $pdfUsed = max(0, (int) ($usage['download_pdf'] ?? 0));
+
+        return [
+            'docx_used' => $docxUsed,
+            'docx_remaining' => max(0, 1 - $docxUsed),
+            'pdf_used' => $pdfUsed,
+            'pdf_remaining' => max(0, 1 - $pdfUsed),
+        ];
+    }
+
+    public function canDownloadProject(User $user, Project $project, string $format = 'docx'): array
+    {
+        $this->ensureSchema();
+        $format = strtolower(trim($format)) === 'pdf' ? 'pdf' : 'docx';
+
         if ($this->isAdminUser($user) || $this->isUnlimitedActive($user)) {
-            return ['allowed' => true];
+            return ['allowed' => true, 'mode' => 'unlimited'];
         }
 
         $isNotExpired = empty($user->plan_expires_at) || !Carbon::parse($user->plan_expires_at)->isPast();
         if (!empty($project->is_full_unlocked)) {
             if ($isNotExpired) {
-                return ['allowed' => true];
+                return ['allowed' => true, 'mode' => 'paid'];
             }
             return [
                 'allowed' => false,
@@ -762,16 +818,102 @@ class BillingService
             ];
         }
 
-        if ($this->tryUnlockProjectWithPaidQuota($user, $project)) {
-            return ['allowed' => true];
+        if ($this->remainingProjectQuota($user) > 0) {
+            return ['allowed' => true, 'mode' => 'paid'];
         }
+
+        $dlStatus = $this->getFreeDownloadStatus($user);
+        $remKey = $format === 'pdf' ? 'pdf_remaining' : 'docx_remaining';
+        if (($dlStatus[$remKey] ?? 0) > 0) {
+            return ['allowed' => true, 'mode' => 'free'];
+        }
+
+        $fmtLabel = $format === 'pdf' ? 'PDF (.pdf)' : 'Word (.docx)';
 
         return [
             'allowed' => false,
             'upgrade_required' => true,
-            'reason' => 'download_locked',
-            'message' => 'Download Word (.docx) & PDF (.pdf) siap cetak tersedia. Aktifkan paket mulai dari Paket Starter Rp15.000 untuk membuka secara penuh — pekerjaan Anda tetap tersimpan.',
+            'reason' => 'free_download_limit',
+            'message' => "Jatah unduh gratis 1x {$fmtLabel} Anda sudah terpakai. Aktifkan Paket Starter Rp15.000 untuk unduh Word & PDF sepuasnya dan membuka Bab II–V secara penuh!",
         ];
+    }
+
+    /**
+     * Cek dan reservasi atomik hak unduh Word/PDF (Unlimited/Kuota Berbayar atau jatah coba gratis 1x Word & 1x PDF pada tier Free).
+     */
+    public function reserveProjectDownload(User $user, Project $project, string $format = 'docx'): array
+    {
+        $this->ensureSchema();
+        $format = strtolower(trim($format)) === 'pdf' ? 'pdf' : 'docx';
+        $toolKey = $format === 'pdf' ? 'download_pdf' : 'download_docx';
+        $fmtLabel = $format === 'pdf' ? 'PDF (.pdf)' : 'Word (.docx)';
+
+        if ($this->isAdminUser($user) || $this->isUnlimitedActive($user)) {
+            return ['allowed' => true, 'reserved' => false, 'mode' => 'unlimited', 'tool_key' => null];
+        }
+
+        $isNotExpired = empty($user->plan_expires_at) || !Carbon::parse($user->plan_expires_at)->isPast();
+        if (!empty($project->is_full_unlocked)) {
+            if ($isNotExpired) {
+                return ['allowed' => true, 'reserved' => false, 'mode' => 'paid', 'tool_key' => null];
+            }
+            return [
+                'allowed' => false,
+                'reserved' => false,
+                'upgrade_required' => true,
+                'reason' => 'plan_expired',
+                'message' => 'Masa aktif paket 1 bulan Anda telah berakhir. Aktifkan paket mulai dari Paket Starter Rp15.000 untuk mengunduh Word & PDF kembali — draf Anda tetap tersimpan.',
+            ];
+        }
+
+        if ($this->tryUnlockProjectWithPaidQuota($user, $project)) {
+            return ['allowed' => true, 'reserved' => false, 'mode' => 'paid', 'tool_key' => null];
+        }
+
+        return DB::transaction(function () use ($user, $project, $toolKey, $fmtLabel): array {
+            $lockedUser = User::where('id', $user->id)->lockForUpdate()->first();
+            $lockedProj = Project::where('id', $project->id)->where('user_id', $user->id)->first();
+            if (!$lockedUser || !$lockedProj) {
+                return ['allowed' => false, 'reserved' => false, 'upgrade_required' => true, 'reason' => 'download_locked', 'message' => 'Akses proyek tidak valid.'];
+            }
+
+            if ($this->isAdminUser($lockedUser) || $this->isUnlimitedActive($lockedUser)) {
+                return ['allowed' => true, 'reserved' => false, 'mode' => 'unlimited', 'tool_key' => null];
+            }
+
+            if (!empty($lockedProj->is_full_unlocked)) {
+                $notExp = empty($lockedUser->plan_expires_at) || !Carbon::parse($lockedUser->plan_expires_at)->isPast();
+                if ($notExp) {
+                    return ['allowed' => true, 'reserved' => false, 'mode' => 'paid', 'tool_key' => null];
+                }
+                return [
+                    'allowed' => false,
+                    'reserved' => false,
+                    'upgrade_required' => true,
+                    'reason' => 'plan_expired',
+                    'message' => 'Masa aktif paket 1 bulan Anda telah berakhir. Aktifkan paket mulai dari Paket Starter Rp15.000 untuk mengunduh Word & PDF kembali — draf Anda tetap tersimpan.',
+                ];
+            }
+
+            $usage = $this->getFreeToolUsage($lockedUser);
+            $used = max(0, (int) ($usage[$toolKey] ?? 0));
+            if ($used >= 1) {
+                return [
+                    'allowed' => false,
+                    'reserved' => false,
+                    'upgrade_required' => true,
+                    'reason' => 'free_download_limit',
+                    'message' => "Jatah unduh gratis 1x {$fmtLabel} Anda sudah terpakai. Aktifkan Paket Starter Rp15.000 untuk unduh Word & PDF sepuasnya dan membuka Bab II–V secara penuh!",
+                ];
+            }
+
+            $usage[$toolKey] = 1;
+            $lockedUser->free_tool_usage = json_encode($usage);
+            $lockedUser->save();
+            $user->free_tool_usage = $lockedUser->free_tool_usage;
+
+            return ['allowed' => true, 'reserved' => true, 'mode' => 'free', 'tool_key' => $toolKey];
+        });
     }
 
     public const UNLIMITED_ALL_TOOLS = [
@@ -1074,6 +1216,7 @@ class BillingService
 
         $isPaidActive = $isAdmin || $isUnlimited || ($planCode !== 'free' && !$isExpired && (((int) ($user->project_quota_limit ?? 0)) > 0 || $unlockedProjectsCount > 0));
         $freeUsage = $this->getFreeToolUsage($user);
+        $freeDownloadStatus = $this->getFreeDownloadStatus($user);
         $toolQuotaStatus = $this->getPaidToolStatus($user);
 
         $remainingSeconds = $expiresAt ? Carbon::now()->diffInSeconds($expiresAt, false) : 0;
@@ -1133,6 +1276,7 @@ class BillingService
             'expires_at' => $expiresAt,
             'expires_at_label' => $isAdmin ? 'Selamanya (Admin)' : ($expiresAt ? $expiresAt->timezone('Asia/Jakarta')->format('d M Y, H:i') . ' WIB' : 'Selamanya'),
             'free_tool_usage' => $freeUsage,
+            'free_download_status' => $freeDownloadStatus,
             'tool_quota_status' => $toolQuotaStatus,
             'referral_code' => $refCode,
             'referral_url' => url('/register?ref=' . $refCode),

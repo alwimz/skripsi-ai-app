@@ -190,5 +190,6 @@ Route::get('/admin/users', [AdminController::class, 'index'])->name('admin.users
 Route::post('/admin/login', [AdminController::class, 'login'])->name('admin.login');
 Route::post('/admin/logout', [AdminController::class, 'logout'])->name('admin.logout');
 Route::post('/admin/users/{id}/plan', [AdminController::class, 'updateUserPlan'])->name('admin.users.plan');
+Route::post('/admin/users/{id}/restore-quota', [AdminController::class, 'restoreUserQuota'])->name('admin.users.restoreQuota');
 Route::post('/admin/withdrawals/{id}/paid', [AdminController::class, 'markWithdrawalPaid'])->name('admin.withdrawals.paid');
 

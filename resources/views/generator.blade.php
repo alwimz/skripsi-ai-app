@@ -2039,6 +2039,14 @@
             <!-- Sticky Download Buttons (Selalu Tampak di Desktop & HP) -->
             <div class="sidebar-download-sticky"
                 style="flex-shrink: 0; padding: 12px 14px; padding-bottom: max(16px, env(safe-area-inset-bottom, 16px)); background: #ffffff; border-top: 1px solid var(--border); box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.06); z-index: 50;">
+                @if(empty($projectUnlocked))
+                    @php
+                        $fdStatus = $freeDownloadStatus ?? ['docx_remaining' => 1, 'pdf_remaining' => 1];
+                    @endphp
+                    <div id="free-dl-trial-hint" style="font-size: 10.5px; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 7px; padding: 5px 8px; margin-bottom: 8px; text-align: center;">
+                        Coba Unduh Gratis: Word {{ (int) ($fdStatus['docx_remaining'] ?? 0) }}/1 · PDF {{ (int) ($fdStatus['pdf_remaining'] ?? 0) }}/1
+                    </div>
+                @endif
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                     <button type="button" class="btn-dl-side primary" onclick="submitQuickDownload('docx')">⬇ Word
                         (.docx)</button>
@@ -6645,10 +6653,33 @@
             reader.readAsDataURL(file);
         }
 
-        function submitQuickDownload(format) {
-            if (!@json($projectUnlocked ?? false)) {
-                openUpgradeModal('Download Word (.docx) & PDF (.pdf) siap cetak tersedia untuk Paket Starter mulai Rp15.000. Pekerjaanmu sudah tersimpan aman!', 'download_locked');
+        let projectUnlockedState = {!! json_encode($projectUnlocked ?? false) !!};
+        let freeDownloadStatus = {!! json_encode($freeDownloadStatus ?? ['docx_used' => 0, 'docx_remaining' => 1, 'pdf_used' => 0, 'pdf_remaining' => 1]) !!};
+
+        function refreshFreeDownloadHint() {
+            const hintEl = document.getElementById('free-dl-trial-hint');
+            if (!hintEl) return;
+            if (projectUnlockedState) {
+                hintEl.style.display = 'none';
                 return;
+            }
+            const dRem = Math.max(0, Number(freeDownloadStatus.docx_remaining || 0));
+            const pRem = Math.max(0, Number(freeDownloadStatus.pdf_remaining || 0));
+            hintEl.textContent = `Coba Unduh Gratis: Word ${dRem}/1 · PDF ${pRem}/1`;
+        }
+
+        function submitQuickDownload(format) {
+            const isPdf = format === 'pdf';
+            if (!projectUnlockedState) {
+                const remKey = isPdf ? 'pdf_remaining' : 'docx_remaining';
+                if (Number(freeDownloadStatus[remKey] || 0) < 1) {
+                    const fmtLabel = isPdf ? 'PDF (.pdf)' : 'Word (.docx)';
+                    openUpgradeModal(`Jatah unduh gratis 1x ${fmtLabel} Anda sudah terpakai. Aktifkan Paket Starter Rp15.000 untuk unduh Word & PDF sepuasnya + buka Bab II–V penuh!`, 'free_download_limit');
+                    return;
+                }
+                freeDownloadStatus[remKey] = 0;
+                refreshFreeDownloadHint();
+                showToast(`Mengunduh 1x ${isPdf ? 'PDF (.pdf)' : 'Word (.docx)'} coba gratis — lihat kerapian format 4-4-3-3 & sitasinya!`, 'info');
             }
             updateMargins(true);
             const form = document.getElementById('quick-download-form');
@@ -6658,7 +6689,7 @@
                 const logoInp = form.querySelector('input[name="logo_base64"]');
                 if (logoInp) logoInp.value = activeLogo;
             }
-            form.action = format === 'pdf'
+            form.action = isPdf
                 ? @json(route('project.download.pdf', ['id' => $project->id]))
                 : @json(route('app.downloadDocx', ['id' => $project->id]));
             form.submit();

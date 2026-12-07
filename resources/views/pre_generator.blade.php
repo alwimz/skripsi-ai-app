@@ -6796,6 +6796,7 @@
                                     Berlaku hingga: <strong>{{ $billingSummary['expires_at_label'] ?? '-' }}</strong>.
                                 @else
                                     Jatah Free: <strong>1 proyek uji coba</strong> (Sampul, Bab I &amp; Daftar Pustaka),
+                                    <strong>coba unduh 1x Word &amp; 1x PDF gratis</strong>,
                                     <strong>Dosen AI gratis</strong>, &amp; <strong>1x coba gratis</strong> fitur AI Tools
                                     lainnya.
                                 @endif
