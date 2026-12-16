@@ -796,7 +796,9 @@ class AuditUpgradesTest extends TestCase
         $this->assertStringContainsString('id="admin-tab-projects"', $adminHtml);
         $this->assertStringContainsString('id="admin-tab-transactions"', $adminHtml);
         $this->assertStringContainsString('id="admin-tab-withdrawals"', $adminHtml);
-        $this->assertStringContainsString('Detail 7 Fitur AI', $adminHtml);
+        $this->assertStringContainsString('Detail 6 Fitur AI', $adminHtml);
+        $this->assertStringNotContainsString('id="pane-plagiarism"', $appHtml);
+        $this->assertStringNotContainsString('id="para-send-plag-btn"', $appHtml);
         $this->assertStringContainsString('id="admin-quota-modal"', $adminHtml);
 
         // 16. Verifikasi Parafrase tahan terhadap karakter UTF-8 ber-byte 0x85 (Å, ⁵, …, •, μg/mL) yang sebelumnya terbelah oleh preg_split tanpa /u

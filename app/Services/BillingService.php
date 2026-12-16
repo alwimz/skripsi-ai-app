@@ -953,7 +953,6 @@ class BillingService
         'stats_analyze',
         'stats_interpret',
         'stats_instrument',
-        'plagiarism',
     ];
 
     public function getFreeToolUsage(User $user): array
@@ -1361,7 +1360,6 @@ class BillingService
                     'ppt' => $baseToolQuota,
                     'defense' => $baseToolQuota,
                     'paraphrase' => $planCode === 'hemat' ? 6 : max(3, $baseToolQuota),
-                    'plagiarism' => $planCode === 'hemat' ? 6 : max(3, $baseToolQuota),
                     'stats_analyze' => $planCode === 'hemat' ? 10 : max(5, $baseToolQuota),
                     'stats_interpret' => $planCode === 'hemat' ? 10 : max(5, $baseToolQuota),
                     'stats_instrument' => $planCode === 'hemat' ? 6 : max(3, $baseToolQuota),

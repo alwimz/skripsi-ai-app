@@ -172,7 +172,6 @@ class AdminController extends Controller
 
         $toolDefs = [
             'paraphrase'       => ['short' => 'Parafrase', 'label' => 'Parafrase Akademik', 'free_base' => 1, 'bonus_eligible' => true],
-            'plagiarism'       => ['short' => 'Plagiasi', 'label' => 'Cek Plagiasi', 'free_base' => 1, 'bonus_eligible' => false],
             'ppt'              => ['short' => 'PPT', 'label' => 'Generate PPT Sidang', 'free_base' => 0, 'bonus_eligible' => false],
             'defense'          => ['short' => 'Sidang', 'label' => 'Simulasi Sidang AI', 'free_base' => 0, 'bonus_eligible' => false],
             'stats_analyze'    => ['short' => 'Olah Data', 'label' => 'Olah Data Statistik', 'free_base' => 1, 'bonus_eligible' => true],

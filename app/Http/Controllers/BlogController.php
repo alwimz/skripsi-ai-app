@@ -780,7 +780,7 @@ class BlogController extends Controller
                     ],
                 ],
                 'cta_title' => 'Rapikan Kalimat Skripsimu Jadi Lebih Ilmiah',
-                'cta_desc' => 'Coba fitur Parafrase Akademik & Cek Plagiasi langsung di Workspace SkripsiLab AI.',
+                'cta_desc' => 'Coba fitur Parafrase Akademik langsung di Workspace SkripsiLab AI.',
             ],
             [
                 'slug' => 'tips-menjawab-pertanyaan-dosen-penguji-saat-simulasi-sidang-skripsi',

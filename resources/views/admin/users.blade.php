@@ -432,7 +432,7 @@
             <div class="page-top">
                 <div>
                     <h1 class="page-title" id="admin-page-heading">Pengguna &amp; Kuota Fitur AI</h1>
-                    <p class="page-sub">Pantau paket aktif, kuota naskah, dan sisa 7 fitur AI per akun secara real-time.</p>
+                    <p class="page-sub">Pantau paket aktif, kuota naskah, dan sisa 6 fitur AI per akun secara real-time.</p>
                 </div>
                 <form action="{{ route('admin.dashboard') }}" method="GET" class="search-form">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -492,7 +492,7 @@
                         <button type="button" class="filter-chip" onclick="filterAdminUsers('paid', this)">Berbayar / Aktif</button>
                         <button type="button" class="filter-chip" onclick="filterAdminUsers('free', this)">Free</button>
                     </div>
-                    <span style="font-size:12px; color:var(--muted);">Klik <strong>Kelola / Kuota</strong> untuk lihat 7 fitur AI atau ubah paket.</span>
+                    <span style="font-size:12px; color:var(--muted);">Klik <strong>Kelola / Kuota</strong> untuk lihat 6 fitur AI atau ubah paket.</span>
                 </div>
 
                 <div class="card-box">
@@ -515,7 +515,7 @@
                                     $effPlan = $snap['effective_plan'] ?? $uPlan;
                                     $isPaidRow = !empty($snap['is_paid_active']);
                                     $uTools = $snap['tools'] ?? [];
-                                    $quickKeys = ['paraphrase', 'plagiarism', 'ppt', 'defense', 'stats_analyze'];
+                                    $quickKeys = ['paraphrase', 'ppt', 'defense', 'stats_analyze', 'stats_interpret'];
                                     $modalPayload = [
                                         'id' => $u->id,
                                         'name' => $u->name,
@@ -581,7 +581,7 @@
                                     <td data-label="Kuota Fitur AI">
                                         <div class="fq-grid">
                                             @if(!empty($snap['is_unlimited']))
-                                                <span class="fq-tag inf">Semua 7 Fitur: ∞</span>
+                                                <span class="fq-tag inf">Semua 6 Fitur: ∞</span>
                                             @else
                                                 @foreach($quickKeys as $qk)
                                                     @php
@@ -608,7 +608,7 @@
                                     <td data-label="Aksi" style="text-align:right; white-space:nowrap;">
                                         <div style="display:inline-flex; gap:6px; justify-content:flex-end;">
                                             <button type="button" class="btn-sm" data-quota="{{ json_encode($modalPayload, JSON_UNESCAPED_UNICODE) }}" onclick="openUserModal(this, 'quota')">
-                                                Detail 7 Fitur AI
+                                                Detail 6 Fitur AI
                                             </button>
                                             <button type="button" class="btn-sm primary" data-quota="{{ json_encode($modalPayload, JSON_UNESCAPED_UNICODE) }}" onclick="openUserModal(this, 'manage')">
                                                 Kelola
@@ -773,7 +773,7 @@
         </main>
     </div>
 
-    <!-- Modal Unified: Detail 7 Fitur AI + Kelola Paket & Kuota User -->
+    <!-- Modal Unified: Detail 6 Fitur AI + Kelola Paket & Kuota User -->
     <div id="admin-quota-modal" class="modal-bg" role="dialog" aria-modal="true" onclick="if (event.target === this) closeUserModal()">
         <div class="modal-card">
             <div class="modal-head">
@@ -785,7 +785,7 @@
             </div>
             <div class="modal-body">
                 <div class="modal-tabs">
-                    <button type="button" id="aqm-tab-quota" class="modal-tab-btn active" onclick="switchModalTab('quota')">Sisa Kuota 7 Fitur AI</button>
+                    <button type="button" id="aqm-tab-quota" class="modal-tab-btn active" onclick="switchModalTab('quota')">Sisa Kuota 6 Fitur AI</button>
                     <button type="button" id="aqm-tab-manage" class="modal-tab-btn" onclick="switchModalTab('manage')">Kelola Paket &amp; Kuota</button>
                 </div>
 
