@@ -788,5 +788,26 @@ class AuditUpgradesTest extends TestCase
         $this->assertStringContainsString('Kalimat per Kalimat', $appHtml);
         $this->assertStringContainsString('Per bab, langsung dari proyekmu', $appHtml);
         $this->assertStringNotContainsString('id="para-file-input"', $appHtml);
+
+        // 15. Verifikasi Panel Admin 4-Tab + Sisa Kuota Semua 7 Fitur AI
+        $this->post(route('admin.login'), ['pin' => 'admin123'])->assertRedirect(route('admin.dashboard'));
+        $adminHtml = (string) $this->get(route('admin.dashboard'))->assertOk()->getContent();
+        $this->assertStringContainsString('id="admin-tab-users"', $adminHtml);
+        $this->assertStringContainsString('id="admin-tab-projects"', $adminHtml);
+        $this->assertStringContainsString('id="admin-tab-transactions"', $adminHtml);
+        $this->assertStringContainsString('id="admin-tab-withdrawals"', $adminHtml);
+        $this->assertStringContainsString('Detail 7 Fitur AI', $adminHtml);
+        $this->assertStringContainsString('id="admin-quota-modal"', $adminHtml);
+
+        // 16. Verifikasi Parafrase tahan terhadap karakter UTF-8 ber-byte 0x85 (Å, ⁵, …, •, μg/mL) yang sebelumnya terbelah oleh preg_split tanpa /u
+        $simulateTotalOutage = false;
+        $utf8TrapInput = "Ekstrak etanol 75% daun legundi (Vitex trifolia L.) pada suhu 40°C dengan panjang gelombang 415 Å dan konsentrasi 12,4 μg/mL — hasil uji stabil (Abdurohim et al., 2024).";
+        $utf8Res = $this->actingAs($adminOwner)->postJson(route('tools.paraphrase'), [
+            'text' => $utf8TrapInput,
+            'style' => 'natural',
+            'intensity' => 'sedang',
+        ])->assertOk();
+        $this->assertSame('success', $utf8Res->json('status'));
+        $this->assertStringContainsString('Abdurohim et al., 2024', (string) $utf8Res->json('result'));
     }
 }

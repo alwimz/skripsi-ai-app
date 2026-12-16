@@ -12848,7 +12848,7 @@ PANDUAN PENULISAN JAWABAN (ATURAN KETAT):
             $toolReserved = !empty($access['reserved']);
         }
 
-        $rawText = trim((string) $request->input('text'));
+        $rawText = trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', mb_scrub((string) $request->input('text'), 'UTF-8')));
         $style = (string) $request->input('style', 'natural');
         $intensity = strtolower((string) $request->input('intensity', 'sedang'));
         $preserveTerms = trim((string) $request->input('preserve_terms', ''));
@@ -12914,7 +12914,7 @@ PANDUAN PENULISAN JAWABAN (ATURAN KETAT):
 
         // 2. Pecah teks panjang (mis. 1 Bab utuh 1.000+ kata) ke beberapa chunk paragraf (~300 kata / chunk)
         //    agar AI tidak lelah/malas menyalin mentah paragraf di bagian tengah hingga akhir.
-        $paragraphs = preg_split('/\R{2,}|\R/', $lockedText) ?: [$lockedText];
+        $paragraphs = preg_split('/\R{2,}|\R/u', $lockedText) ?: [$lockedText];
         $chunks = [];
         $buf = [];
         $bufWords = 0;
@@ -12967,8 +12967,8 @@ TEKS ASLI:
 \"\"\"";
 
                 $partOut = trim((string) $this->ai->generateText($prompt, $effectiveParaModel));
-                $partOut = (string) preg_replace('/^(?:Berikut(?:\s+adalah)?\s+hasil\s+parafrase[^:\n]*:\s*\n*)/i', '', $partOut);
-                $partOut = trim((string) preg_replace('/\*\*([^*\n]+?)\*\*/', '$1', $partOut));
+                $partOut = (string) preg_replace('/^(?:Berikut(?:\s+adalah)?\s+hasil\s+parafrase[^:\n]*:\s*\n*)/iu', '', $partOut);
+                $partOut = trim((string) preg_replace('/\*\*([^*\n]+?)\*\*/u', '$1', $partOut));
                 $paraphrasedChunks[] = $partOut !== '' ? $partOut : $chunkText;
             }
 
@@ -13017,6 +13017,7 @@ TEKS ASLI:
                 }
             }
 
+            $result = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', mb_scrub($result, 'UTF-8'));
             return response()->json([
                 'status' => 'success',
                 'result' => $result,
@@ -13028,8 +13029,8 @@ TEKS ASLI:
                     'citations_detected' => count($detectedCitations),
                     'citations_preserved' => $preservedCount,
                 ],
-            ]);
-        } catch (Exception $e) {
+            ], 200, [], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (\Throwable $e) {
             if ($authUser && $toolReserved) {
                 $this->billing()->releaseToolReservation($authUser, 'paraphrase');
             }

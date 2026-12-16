@@ -138,9 +138,10 @@ class GroqService
             return $this->generateVision($prompt, (string) $images[0]);
         }
 
+        $prompt = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', mb_scrub($prompt, 'UTF-8'));
         $keys = $this->getApiKeys();
         $lastError = '';
-        $systemMsg = $this->buildDynamicSystemPrompt($prompt);
+        $systemMsg = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', mb_scrub($this->buildDynamicSystemPrompt($prompt), 'UTF-8'));
         $preferFast = in_array(strtolower(trim($model)), ['fast', 'flash', 'deepseek-flash'], true);
 
         foreach ($keys as $keyRow) {

@@ -170,6 +170,90 @@ class AdminController extends Controller
 
         $plans = $this->billing->getPlans(true);
 
+        $toolDefs = [
+            'paraphrase'       => ['short' => 'Parafrase', 'label' => 'Parafrase Akademik', 'free_base' => 1, 'bonus_eligible' => true],
+            'plagiarism'       => ['short' => 'Plagiasi', 'label' => 'Cek Plagiasi', 'free_base' => 1, 'bonus_eligible' => false],
+            'ppt'              => ['short' => 'PPT', 'label' => 'Generate PPT Sidang', 'free_base' => 0, 'bonus_eligible' => false],
+            'defense'          => ['short' => 'Sidang', 'label' => 'Simulasi Sidang AI', 'free_base' => 0, 'bonus_eligible' => false],
+            'stats_analyze'    => ['short' => 'Olah Data', 'label' => 'Olah Data Statistik', 'free_base' => 1, 'bonus_eligible' => true],
+            'stats_interpret'  => ['short' => 'Interpretasi', 'label' => 'Interpretasi AI SPSS', 'free_base' => 1, 'bonus_eligible' => true],
+            'stats_instrument' => ['short' => 'Instrumen', 'label' => 'Generator Instrumen', 'free_base' => 1, 'bonus_eligible' => true],
+        ];
+
+        $paidUsersCount = 0;
+        $users->each(function ($u) use ($toolDefs, &$paidUsersCount) {
+            $isAdmin = $this->billing->isAdminUser($u);
+            $rawPlan = (string) ($u->plan_code ?? 'free');
+            $expiresAt = !empty($u->plan_expires_at) ? Carbon::parse($u->plan_expires_at) : null;
+            $isExpired = !$isAdmin && $rawPlan !== 'free' && $expiresAt !== null && $expiresAt->isPast();
+            $effectivePlan = $isAdmin ? 'unlimited_1y' : ($isExpired ? 'free' : $rawPlan);
+            $isUnlimited = $isAdmin || $this->billing->isUnlimitedActive($u);
+            $isPaidActive = $isAdmin || $isUnlimited || ($effectivePlan !== 'free');
+            if ($isPaidActive && !$isAdmin) {
+                $paidUsersCount++;
+            }
+
+            $paidTools = $this->billing->getPaidToolStatus($u);
+            $freeUsage = $this->billing->getFreeToolUsage($u);
+            $refBonusSlots = max(0, (int) ($freeUsage['_ref_bonus_slots'] ?? 0));
+            $freeDl = $this->billing->getFreeDownloadStatus($u);
+
+            $toolsList = [];
+            foreach ($toolDefs as $tKey => $tMeta) {
+                if ($isUnlimited) {
+                    $toolsList[$tKey] = [
+                        'short' => $tMeta['short'],
+                        'label' => $tMeta['label'],
+                        'unlimited' => true,
+                        'limit' => -1,
+                        'used' => 0,
+                        'remaining' => -1,
+                    ];
+                } elseif ($effectivePlan !== 'free') {
+                    $st = $paidTools[$tKey] ?? ['limit' => 0, 'used' => 0, 'remaining' => 0];
+                    $toolsList[$tKey] = [
+                        'short' => $tMeta['short'],
+                        'label' => $tMeta['label'],
+                        'unlimited' => false,
+                        'limit' => (int) ($st['limit'] ?? 0),
+                        'used' => (int) ($st['used'] ?? 0),
+                        'remaining' => (int) ($st['remaining'] ?? 0),
+                    ];
+                } else {
+                    $baseLim = (int) $tMeta['free_base'];
+                    $lim = $baseLim > 0 ? ($baseLim + ($tMeta['bonus_eligible'] ? $refBonusSlots : 0)) : 0;
+                    $used = max(0, (int) ($freeUsage[$tKey] ?? 0));
+                    $toolsList[$tKey] = [
+                        'short' => $tMeta['short'],
+                        'label' => $tMeta['label'],
+                        'unlimited' => false,
+                        'limit' => $lim,
+                        'used' => $used,
+                        'remaining' => max(0, $lim - $used),
+                    ];
+                }
+            }
+
+            $u->quota_snapshot = [
+                'is_admin' => $isAdmin,
+                'is_unlimited' => $isUnlimited,
+                'is_paid_active' => $isPaidActive,
+                'is_expired' => $isExpired,
+                'effective_plan' => $effectivePlan,
+                'project_limit' => (int) ($u->project_quota_limit ?? 0),
+                'project_used' => (int) ($u->project_quota_used ?? 0),
+                'project_remaining' => max(0, (int) ($u->project_quota_limit ?? 0) - (int) ($u->project_quota_used ?? 0)),
+                'free_project_used' => (int) ($u->free_project_used ?? 0),
+                'ref_bonus_slots' => $refBonusSlots,
+                'free_downloads' => $freeDl,
+                'expires_label' => $expiresAt ? $expiresAt->copy()->timezone('Asia/Jakarta')->format('d M Y') : null,
+                'tools' => $toolsList,
+            ];
+        });
+
+        $pendingWithdrawalsCount = $withdrawals->where('status', 'pending')->count();
+        $completedTxCount = $transactions->where('status', 'completed')->count();
+
         return response()
             ->view('admin.users', compact(
                 'totalUsers',
@@ -178,6 +262,9 @@ class AdminController extends Controller
                 'usersThisMonth',
                 'totalProjects',
                 'totalRevenue',
+                'paidUsersCount',
+                'pendingWithdrawalsCount',
+                'completedTxCount',
                 'users',
                 'projects',
                 'transactions',
