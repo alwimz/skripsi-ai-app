@@ -195,9 +195,12 @@ class StatisticsController extends Controller
             if ($user && !empty($toolReserved)) {
                 $this->billing->releaseToolReservation($user, 'stats_interpret');
             }
+            $msg = \App\Services\AIManagerService::isSystemDisruptionMessage($e->getMessage())
+                ? \App\Services\AIManagerService::SYSTEM_DISRUPTION_MESSAGE
+                : ('Gagal menyusun interpretasi AI: ' . $e->getMessage());
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal menyusun interpretasi AI: ' . $e->getMessage(),
+                'message' => $msg,
             ], 500);
         }
     }

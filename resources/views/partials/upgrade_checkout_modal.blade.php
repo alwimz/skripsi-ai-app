@@ -518,6 +518,9 @@
             if (e.key === 'Escape') {
                 closeCheckoutModal();
                 closeUpgradeModal();
+                if (typeof window.closeSystemNoticeModal === 'function') {
+                    window.closeSystemNoticeModal();
+                }
             }
         });
 
@@ -774,5 +777,98 @@
                 openUpgradeModal(@json(session('upgrade_modal')));
             });
         @endif
+    })();
+</script>
+
+<!-- Modal Pemberitahuan & Gangguan Sistem Modern (Menggantikan alert() hitam bawaan browser) -->
+<div id="sl-system-notice-modal" class="sl-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sl-sys-notice-title"
+    onclick="if (event.target === this) window.closeSystemNoticeModal()">
+    <div class="sl-upgrade-card" style="max-width: 430px;">
+        <div style="padding: 24px 24px 20px; background: #ffffff; text-align: center; position: relative;">
+            <button type="button" onclick="window.closeSystemNoticeModal()" aria-label="Tutup pemberitahuan"
+                style="position: absolute; top: 14px; right: 16px; background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; line-height: 1; padding: 4px;">
+                &times;
+            </button>
+            <div id="sl-sys-notice-icon-wrap"
+                style="width: 52px; height: 52px; border-radius: 50%; background: #fef3c7; border: 1px solid #fde68a; color: #d97706; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 14px;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+            </div>
+            <h3 id="sl-sys-notice-title" style="font-size: 17px; font-weight: 700; color: #0f172a; margin: 0 0 8px; line-height: 1.35;">
+                Sistem Sedang Gangguan Sementara
+            </h3>
+            <p id="sl-sys-notice-msg" style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px;">
+                Sistem sedang mengalami gangguan sementara. Silakan tunggu beberapa saat atau hubungi pengembang website.
+            </p>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;">
+                <a id="sl-sys-notice-contact-btn"
+                    href="https://wa.me/6282195036971?text=Halo%20Pengembang%20SkripsiLab%20AI%2C%20sistem%20sedang%20mengalami%20gangguan%20sementara.%20Mohon%20bantuannya."
+                    target="_blank" rel="noopener noreferrer"
+                    style="flex: 1 1 180px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 11px 16px; border-radius: 11px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-size: 13.5px; font-weight: 600; text-decoration: none; transition: all 0.15s;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+                    </svg>
+                    <span>Hubungi Pengembang</span>
+                </a>
+                <button type="button" onclick="window.closeSystemNoticeModal()"
+                    style="flex: 1 1 120px; display: inline-flex; align-items: center; justify-content: center; padding: 11px 16px; border-radius: 11px; background: #2563eb; border: 1px solid #2563eb; color: #ffffff; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit; transition: background 0.15s;">
+                    Mengerti
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        window.isSystemDisruptionText = function (text) {
+            const s = String(text || '').toLowerCase();
+            return s.indexOf('sistem sedang mengalami gangguan') !== -1
+                || s.indexOf('hubungi pengembang website') !== -1
+                || s.indexOf('gangguan sementara') !== -1;
+        };
+
+        window.showSystemNoticeModal = function (message, opts) {
+            const modal = document.getElementById('sl-system-notice-modal');
+            const titleEl = document.getElementById('sl-sys-notice-title');
+            const msgEl = document.getElementById('sl-sys-notice-msg');
+            const contactBtn = document.getElementById('sl-sys-notice-contact-btn');
+            const iconWrap = document.getElementById('sl-sys-notice-icon-wrap');
+
+            const cleanMsg = String(message || 'Sistem sedang mengalami gangguan sementara. Silakan tunggu beberapa saat atau hubungi pengembang website.').trim();
+            const isDisruption = (opts && opts.isDisruption) || window.isSystemDisruptionText(cleanMsg);
+
+            if (!modal) {
+                alert(cleanMsg);
+                return;
+            }
+            if (titleEl) {
+                titleEl.textContent = (opts && opts.title)
+                    ? opts.title
+                    : (isDisruption ? 'Sistem Sedang Gangguan Sementara' : 'Pemberitahuan');
+            }
+            if (msgEl) {
+                msgEl.textContent = cleanMsg;
+            }
+            if (contactBtn) {
+                contactBtn.style.display = isDisruption ? 'inline-flex' : 'none';
+            }
+            if (iconWrap) {
+                iconWrap.style.background = isDisruption ? '#fef3c7' : '#eff6ff';
+                iconWrap.style.borderColor = isDisruption ? '#fde68a' : '#bfdbfe';
+                iconWrap.style.color = isDisruption ? '#d97706' : '#2563eb';
+            }
+            modal.classList.add('open');
+        };
+
+        window.closeSystemNoticeModal = function () {
+            const modal = document.getElementById('sl-system-notice-modal');
+            if (modal) {
+                modal.classList.remove('open');
+            }
+        };
     })();
 </script>

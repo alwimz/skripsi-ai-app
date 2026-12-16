@@ -12,6 +12,28 @@ use Illuminate\Support\Facades\Schema;
 
 class GroqService
 {
+    private function sslVerifyOption(): bool|string
+    {
+        $caBundle = base_path('cacert.pem');
+        return is_file($caBundle) ? $caBundle : true;
+    }
+
+    public static function getGlobalAdminUserIds(): array
+    {
+        try {
+            if (!Schema::hasTable('users')) {
+                return [];
+            }
+            return DB::table('users')
+                ->whereIn(DB::raw('LOWER(email)'), ['alwi@gmail.com', 'muhalwisyahrir@gmail.com'])
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
     public static function decryptStoredKey(string $stored): string
     {
         $trimmed = trim($stored);
@@ -38,8 +60,13 @@ class GroqService
             $query = DB::table('api_keys')->where('is_active', true);
             if ($hasUserId) {
                 $authId = Auth::id();
-                $query->where(function ($uq) use ($authId) {
+                $adminIds = self::getGlobalAdminUserIds();
+                $query->where(function ($uq) use ($authId, $adminIds) {
                     $uq->whereNull('user_id');
+                    if (!empty($adminIds)) {
+                        // Kunci API yang ditambahkan akun Owner/Admin otomatis menjadi pool server global untuk seluruh pengguna
+                        $uq->orWhereIn('user_id', $adminIds);
+                    }
                     if ($authId) {
                         $uq->orWhere('user_id', $authId);
                     }
@@ -134,9 +161,10 @@ class GroqService
                     : ['deepseek-v4-pro', 'deepseek-flash', 'deepseek-chat'];
             }
 
+            $lowBalanceMode = false;
             foreach ($models as $activeModel) {
                 $isV4 = in_array($activeModel, ['deepseek-v4-pro', 'deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-flash'], true);
-                $maxTokens = $isV4 ? 16384 : 8192;
+                $maxTokens = $lowBalanceMode ? 4096 : ($isV4 ? 16384 : 8192);
 
                 try {
                     $payload = [
@@ -152,10 +180,11 @@ class GroqService
                         $payload['thinking'] = ['type' => 'disabled'];
                     }
 
-                    $response = Http::withHeaders([
-                        'Authorization' => 'Bearer ' . $apiKey,
-                        'Content-Type'  => 'application/json',
-                    ])
+                    $response = Http::withOptions(['verify' => $this->sslVerifyOption()])
+                        ->withHeaders([
+                            'Authorization' => 'Bearer ' . $apiKey,
+                            'Content-Type'  => 'application/json',
+                        ])
                         ->timeout(115)
                         ->retry(2, 600, function ($exception) {
                             return $exception instanceof \Illuminate\Http\Client\ConnectionException;
@@ -165,11 +194,12 @@ class GroqService
                     // Fallback kompatibilitas jika endpoint menolak field thinking
                     if ($response->status() === 400 && isset($payload['thinking'])) {
                         unset($payload['thinking']);
-                        $payload['max_tokens'] = 8192;
-                        $response = Http::withHeaders([
-                            'Authorization' => 'Bearer ' . $apiKey,
-                            'Content-Type'  => 'application/json',
-                        ])
+                        $payload['max_tokens'] = $lowBalanceMode ? 4096 : 8192;
+                        $response = Http::withOptions(['verify' => $this->sslVerifyOption()])
+                            ->withHeaders([
+                                'Authorization' => 'Bearer ' . $apiKey,
+                                'Content-Type'  => 'application/json',
+                            ])
                             ->timeout(115)
                             ->post($endpoint, $payload);
                     }
@@ -191,10 +221,11 @@ class GroqService
                                     ['role' => 'user', 'content' => 'Lanjutkan penulisan tepat dari kalimat/baris terakhir di atas hingga seluruh sub-bab selesai tuntas, tanpa mengulang bagian sebelumnya dan tanpa komentar pengantar apa pun.'],
                                 ];
                                 $contPayload['max_tokens'] = 8192;
-                                $contResp = Http::withHeaders([
-                                    'Authorization' => 'Bearer ' . $apiKey,
-                                    'Content-Type'  => 'application/json',
-                                ])->timeout(90)->post($endpoint, $contPayload);
+                                $contResp = Http::withOptions(['verify' => $this->sslVerifyOption()])
+                                    ->withHeaders([
+                                        'Authorization' => 'Bearer ' . $apiKey,
+                                        'Content-Type'  => 'application/json',
+                                    ])->timeout(90)->post($endpoint, $contPayload);
                                 if ($contResp->successful()) {
                                     $extra = (string) ($contResp->json()['choices'][0]['message']['content'] ?? '');
                                     if (trim($extra) !== '') {
@@ -215,7 +246,14 @@ class GroqService
                     }
 
                     $lastError = 'HTTP ' . $response->status() . ' (' . $activeModel . ')';
-                    if ($response->status() === 401 || $response->status() === 402) {
+                    if ($response->status() === 401) {
+                        break;
+                    }
+                    if ($response->status() === 402) {
+                        if (!$lowBalanceMode && str_contains($activeModel, 'v4-pro')) {
+                            $lowBalanceMode = true;
+                            continue;
+                        }
                         break;
                     }
                 } catch (Exception $e) {
@@ -224,8 +262,8 @@ class GroqService
             }
         }
 
-        Log::error('DeepSeek Engine Error', ['error' => $lastError]);
-        throw new Exception('Layanan AI DeepSeek sedang padat atau gangguan sementara. Silakan coba kembali dalam beberapa saat.');
+        Log::error('AI Primary Engine Error', ['error' => $lastError]);
+        throw new Exception(AIManagerService::SYSTEM_DISRUPTION_MESSAGE);
     }
 
     /**
@@ -271,17 +309,19 @@ class GroqService
                     'thinking' => ['type' => 'disabled'],
                 ];
 
-                $response = Http::withHeaders([
-                    'Authorization' => 'Bearer ' . $apiKey,
-                    'Content-Type'  => 'application/json',
-                ])->timeout(110)->post($endpoint, $payload);
-
-                if ($response->status() === 400 && isset($payload['thinking'])) {
-                    unset($payload['thinking']);
-                    $response = Http::withHeaders([
+                $response = Http::withOptions(['verify' => $this->sslVerifyOption()])
+                    ->withHeaders([
                         'Authorization' => 'Bearer ' . $apiKey,
                         'Content-Type'  => 'application/json',
                     ])->timeout(110)->post($endpoint, $payload);
+
+                if ($response->status() === 400 && isset($payload['thinking'])) {
+                    unset($payload['thinking']);
+                    $response = Http::withOptions(['verify' => $this->sslVerifyOption()])
+                        ->withHeaders([
+                            'Authorization' => 'Bearer ' . $apiKey,
+                            'Content-Type'  => 'application/json',
+                        ])->timeout(110)->post($endpoint, $payload);
                 }
 
                 if ($response->successful()) {
@@ -293,12 +333,13 @@ class GroqService
                         return $content;
                     }
                 }
-                $lastError = 'HTTP ' . $response->status() . ' (deepseek-flash vision)';
+                $lastError = 'HTTP ' . $response->status() . ' (vision)';
             } catch (Exception $e) {
                 $lastError = $e->getMessage();
             }
         }
 
-        throw new Exception('Analisis visual DeepSeek Flash belum dapat memproses gambar: ' . $lastError);
+        Log::error('AI Vision Engine Error', ['error' => $lastError]);
+        throw new Exception(AIManagerService::SYSTEM_DISRUPTION_MESSAGE);
     }
 }

@@ -2621,7 +2621,11 @@
         }
 
         function showToast(msg, type = 'info') {
+            if (type === 'error' && typeof window.isSystemDisruptionText === 'function' && window.isSystemDisruptionText(msg) && typeof window.showSystemNoticeModal === 'function') {
+                window.showSystemNoticeModal(msg, { isDisruption: true });
+            }
             const wrap = document.getElementById('toast-wrap');
+            if (!wrap) return;
             const el = document.createElement('div');
             el.className = `toast ${type}`;
             el.textContent = msg;

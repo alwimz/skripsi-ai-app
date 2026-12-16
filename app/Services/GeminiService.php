@@ -40,8 +40,12 @@ class GeminiService
 
         if ($hasUserId) {
             $authId = \Illuminate\Support\Facades\Auth::id();
-            $query->where(function ($uq) use ($authId) {
+            $adminIds = GroqService::getGlobalAdminUserIds();
+            $query->where(function ($uq) use ($authId, $adminIds) {
                 $uq->whereNull('user_id');
+                if (!empty($adminIds)) {
+                    $uq->orWhereIn('user_id', $adminIds);
+                }
                 if ($authId) {
                     $uq->orWhere('user_id', $authId);
                 }
@@ -219,7 +223,8 @@ class GeminiService
             }
         }
 
-        throw new Exception('Gemini gagal merespons: ' . $lastError);
+        Log::warning('AI Fallback Engine Error', ['error' => $lastError]);
+        throw new Exception(AIManagerService::SYSTEM_DISRUPTION_MESSAGE);
     }
 
     /**
@@ -327,6 +332,6 @@ class GeminiService
             }
         }
 
-        throw new Exception('Gagal memproses gambar setelah mencoba seluruh API Key Gemini.');
+        throw new Exception(AIManagerService::SYSTEM_DISRUPTION_MESSAGE);
     }
 }

@@ -5960,9 +5960,12 @@ Pertanyaan Mahasiswa:
                 'reply' => nl2br(e($cleanResponse))
             ]);
         } catch (Exception $e) {
+            $msg = \App\Services\AIManagerService::isSystemDisruptionMessage($e->getMessage())
+                ? \App\Services\AIManagerService::SYSTEM_DISRUPTION_MESSAGE
+                : ('Gagal menghubungi asisten AI: ' . $e->getMessage());
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal menghubungi asisten AI: ' . $e->getMessage()
+                'message' => $msg,
             ]);
         }
     }
@@ -7679,10 +7682,13 @@ INSTRUKSI MUTLAK:
             ]);
         } catch (Exception $e) {
             Log::error('generateChapter error: ' . $e->getMessage());
+            $msg = \App\Services\AIManagerService::isSystemDisruptionMessage($e->getMessage())
+                ? \App\Services\AIManagerService::SYSTEM_DISRUPTION_MESSAGE
+                : ('Gagal menyusun bab: ' . $e->getMessage());
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal menyusun bab: ' . $e->getMessage(),
-                'error' => $e->getMessage()
+                'message' => $msg,
+                'error' => $msg,
             ], 500);
         }
     }
@@ -8168,7 +8174,9 @@ ATURAN REVISI (SANGAT KETAT):
             if (!empty($authUser) && $revReserved) {
                 $this->billing()->releaseToolReservation($authUser, 'revise');
             }
-            $errMsg = 'Gagal merevisi bab: ' . $e->getMessage();
+            $errMsg = \App\Services\AIManagerService::isSystemDisruptionMessage($e->getMessage())
+                ? \App\Services\AIManagerService::SYSTEM_DISRUPTION_MESSAGE
+                : ('Gagal merevisi bab: ' . $e->getMessage());
             return response()->json(['status' => 'error', 'message' => $errMsg, 'error' => $errMsg], 500);
         }
     }
@@ -12818,8 +12826,9 @@ PANDUAN PENULISAN JAWABAN (ATURAN KETAT):
 
     public function paraphraseText(Request $request)
     {
+        @set_time_limit(300);
         $request->validate([
-            'text' => 'required|string|min:15|max:15000',
+            'text' => 'required|string|min:15|max:45000',
             'style' => 'nullable|string',
             'intensity' => 'nullable|string',
             'preserve_terms' => 'nullable|string|max:500',
@@ -12871,8 +12880,32 @@ PANDUAN PENULISAN JAWABAN (ATURAN KETAT):
         // Urutkan dari yang terpanjang agar penggantian substring tidak tumpang tindih
         usort($detectedCitations, fn($a, $b) => mb_strlen($b) <=> mb_strlen($a));
 
+        // 1A. Kunci blok diagram (```flowchart / ```kerangka / ```mermaid), tabel Markdown, dan baris judul Tabel/Gambar
+        //     agar parafrase per bab dari "Proyek Saya" tidak merusak bagan, tabel, maupun penomoran sub-bab!
+        $structurePlaceholderMap = [];
+        $structIdx = 0;
+        $lockedText = preg_replace_callback('/```[a-zA-Z0-9_-]*\R[\s\S]*?```/u', function ($m) use (&$structurePlaceholderMap, &$structIdx) {
+            $structIdx++;
+            $tok = '[[STRUKTUR_BLOK_' . $structIdx . ']]';
+            $structurePlaceholderMap[$tok] = $m[0];
+            return "\n\n" . $tok . "\n\n";
+        }, $rawText) ?? $rawText;
+
+        $lockedText = preg_replace_callback('/(?:^[ \t]*\|.+\|[ \t]*(?:\R|$)){2,}/mu', function ($m) use (&$structurePlaceholderMap, &$structIdx) {
+            $structIdx++;
+            $tok = '[[STRUKTUR_BLOK_' . $structIdx . ']]';
+            $structurePlaceholderMap[$tok] = rtrim($m[0], "\r\n");
+            return "\n\n" . $tok . "\n\n";
+        }, $lockedText) ?? $lockedText;
+
+        $lockedText = preg_replace_callback('/^[ \t]*(?:Tabel|Gambar)\s+\d+\.\d+[^\r\n]*$/mu', function ($m) use (&$structurePlaceholderMap, &$structIdx) {
+            $structIdx++;
+            $tok = '[[STRUKTUR_BLOK_' . $structIdx . ']]';
+            $structurePlaceholderMap[$tok] = trim($m[0]);
+            return $tok;
+        }, $lockedText) ?? $lockedText;
+
         $citePlaceholderMap = [];
-        $lockedText = $rawText;
         foreach ($detectedCitations as $cIdx => $citeStr) {
             $token = '[[SITASI_' . ($cIdx + 1) . ']]';
             $citePlaceholderMap[$token] = $citeStr;
@@ -12907,7 +12940,15 @@ PANDUAN PENULISAN JAWABAN (ATURAN KETAT):
         try {
             $paraphrasedChunks = [];
             $totalChunks = count($chunks);
+            $effectiveParaModel = ($model === 'auto' && $totalChunks >= 3) ? 'fast' : $model;
             foreach ($chunks as $chunkIdx => $chunkText) {
+                // Jika sebuah chunk hanya berisi token struktur (tabel/flowchart/caption) tanpa kalimat prosa, lewati panggilan AI!
+                $strippedStructOnly = trim((string) preg_replace('/\[\[STRUKTUR_BLOK_\d+\]\]/u', '', $chunkText));
+                if ($strippedStructOnly === '') {
+                    $paraphrasedChunks[] = $chunkText;
+                    continue;
+                }
+
                 $partNote = $totalChunks > 1 ? " (Bagian " . ($chunkIdx + 1) . " dari {$totalChunks})" : '';
                 $prompt = "PERAN: Anda adalah Editor Bahasa Akademik Senior & Pakar Parafrase Anti-Plagiarisme (KBBI & EYD V).
 TUGAS: Lakukan parafrase MENYELURUH pada seluruh kalimat dalam naskah akademik berikut{$partNote}.
@@ -12915,9 +12956,9 @@ TUGAS: Lakukan parafrase MENYELURUH pada seluruh kalimat dalam naskah akademik b
 ATURAN WAJIB:
 - Gaya Penulisan: {$styleInstruction}
 - Tingkat Perubahan: {$intensityInstruction}
-- WAJIB merombak struktur kalimat dari paragraf PERTAMA hingga kalimat TERAKHIR. DILARANG KERAS menyalin mentah kalimat atau paragraf tanpa diubah (kecuali baris judul sub-bab bernomor seperti '1.1 Latar Belakang Masalah' atau '1.8 Sistematika Penulisan').
-- KUNCI SITASI: Seluruh token seperti [[SITASI_1]], [[SITASI_2]], dst. WAJIB dipertahankan PERSIS SAMA (jangan hapus, jangan ubah angka/ejaannya) pada posisi kalimat yang sesuai!
-- PERTAHANKAN 100% seluruh angka empiris, persentase, nama metode statistik/algoritma, dan notasi rumus tanpa mengubah 1 digit pun.{$preserveRule}
+- WAJIB merombak struktur kalimat dari paragraf PERTAMA hingga kalimat TERAKHIR tanpa menggeser makna ilmiah dan jaga selisih jumlah kata tetap proporsional (±5–10%). DILARANG menyalin mentah kalimat (kecuali baris judul sub-bab bernomor seperti '1.1 Latar Belakang Masalah', 'A. Latar Belakang', atau '3.1 Jenis Penelitian' yang WAJIB dipertahankan utuh).
+- KUNCI SITASI & STRUKTUR: Seluruh token seperti [[SITASI_1]], [[SITASI_2]], maupun [[STRUKTUR_BLOK_1]] WAJIB dipertahankan PERSIS SAMA (jangan hapus, jangan ubah angka/ejaannya) pada posisi aslinya!
+- PERTAHANKAN 100% seluruh angka empiris, persentase, nama tokoh/instansi, metode statistik/algoritma, dan notasi rumus tanpa mengubah 1 digit pun.{$preserveRule}
 - DILARANG menggunakan kalimat pembuka/penutup AI ('Berikut hasil parafrase...'), tanda pagar markdown (#), atau tanda bintang (**). Langsung keluarkan hasil parafrase yang siap tempel.
 
 TEKS ASLI:
@@ -12925,16 +12966,19 @@ TEKS ASLI:
 {$chunkText}
 \"\"\"";
 
-                $partOut = trim((string) $this->ai->generateText($prompt, $model));
+                $partOut = trim((string) $this->ai->generateText($prompt, $effectiveParaModel));
                 $partOut = (string) preg_replace('/^(?:Berikut(?:\s+adalah)?\s+hasil\s+parafrase[^:\n]*:\s*\n*)/i', '', $partOut);
                 $partOut = trim((string) preg_replace('/\*\*([^*\n]+?)\*\*/', '$1', $partOut));
                 $paraphrasedChunks[] = $partOut !== '' ? $partOut : $chunkText;
             }
 
             $result = implode("\n\n", $paraphrasedChunks);
-            // Kembalikan seluruh token [[SITASI_N]] ke teks sitasi asli yang 100% persis
+            // Kembalikan seluruh token [[SITASI_N]] dan [[STRUKTUR_BLOK_N]] ke bentuk asli yang 100% persis
             if (!empty($citePlaceholderMap)) {
                 $result = str_replace(array_keys($citePlaceholderMap), array_values($citePlaceholderMap), $result);
+            }
+            if (!empty($structurePlaceholderMap)) {
+                $result = str_replace(array_keys($structurePlaceholderMap), array_values($structurePlaceholderMap), $result);
             }
 
             // Hitung metrik perbandingan 3-gram secara deterministik
@@ -13003,11 +13047,11 @@ TEKS ASLI:
             'judul' => $project->judul,
             'unlocked' => $unlocked,
             'chapters' => [
-                'bab1' => trim(strip_tags((string) ($project->bab1_content ?? ''))),
-                'bab2' => $unlocked ? trim(strip_tags((string) ($project->bab2_content ?? ''))) : '',
-                'bab3' => $unlocked ? trim(strip_tags((string) ($project->bab3_content ?? ''))) : '',
-                'bab4' => $unlocked ? trim(strip_tags((string) ($project->bab4_content ?? ''))) : '',
-                'bab5' => $unlocked ? trim(strip_tags((string) ($project->bab5_content ?? ''))) : '',
+                'bab1' => trim(self::safeStripHtmlTags((string) ($project->bab1_content ?? ''))),
+                'bab2' => $unlocked ? trim(self::safeStripHtmlTags((string) ($project->bab2_content ?? ''))) : '',
+                'bab3' => $unlocked ? trim(self::safeStripHtmlTags((string) ($project->bab3_content ?? ''))) : '',
+                'bab4' => $unlocked ? trim(self::safeStripHtmlTags((string) ($project->bab4_content ?? ''))) : '',
+                'bab5' => $unlocked ? trim(self::safeStripHtmlTags((string) ($project->bab5_content ?? ''))) : '',
             ],
         ]));
     }

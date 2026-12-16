@@ -5606,223 +5606,349 @@
             </section>
 
             <!-- ========================================================= -->
-            <!-- 7. TAB PARAFRASE AKADEMIK PRO (ANTI-TURNITIN & DIFF CHECK) -->
+            <!-- 7. TAB PARAFRASE (2 MODE: KALIMAT PER KALIMAT & PROYEK SAYA PER BAB) -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-paraphrase">
-                <div class="page-eyebrow">Penulisan Akademik · Anti-Plagiarisme</div>
-                <h1 class="page-title">Parafrase Akademik Pro</h1>
-                <p class="page-subtitle">Ubah struktur kalimat untuk menurunkan kemiripan Turnitin tanpa merusak sitasi,
-                    angka statistik, maupun makna ilmiah sesuai KBBI &amp; EYD V.</p>
+                <style>
+                    .para-v2-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 14px; }
+                    .para-v2-ico { width: 46px; height: 46px; border-radius: 14px; background: #dbeafe; color: #1d4ed8; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+                    .para-v2-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+                    .para-v2-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px; background: #ffffff; border: 1px solid #e2e8f0; font-size: 12.5px; font-weight: 600; color: #1e293b; box-shadow: 0 1px 2px rgba(15,23,42,0.03); }
+                    .para-v2-pill svg { width: 14px; height: 14px; color: #2563eb; flex-shrink: 0; }
+                    .para-v2-switcher { display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; margin-bottom: 18px; max-width: 560px; width: 100%; box-shadow: 0 2px 6px rgba(15,23,42,0.03); }
+                    .para-v2-tab { display: flex; align-items: center; gap: 11px; padding: 11px 15px; border-radius: 12px; border: none; background: transparent; color: #334155; cursor: pointer; text-align: left; font-family: inherit; transition: all 0.16s ease; }
+                    .para-v2-tab:hover { background: #f8fafc; }
+                    .para-v2-tab.active { background: #2563eb; color: #ffffff; box-shadow: 0 6px 16px rgba(37,99,235,0.24); }
+                    .para-v2-tab-ico { width: 32px; height: 32px; border-radius: 9px; background: #f1f5f9; color: #475569; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+                    .para-v2-tab.active .para-v2-tab-ico { background: rgba(255,255,255,0.18); color: #ffffff; }
+                    .para-v2-tab-title { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.25; }
+                    .para-v2-tab-sub { display: block; font-size: 11.5px; opacity: 0.82; margin-top: 2px; line-height: 1.25; }
+                    .para-v2-split-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,0.04); }
+                    .para-v2-split-grid { display: grid; grid-template-columns: 1fr 1fr; min-height: 360px; }
+                    .para-v2-col-left { border-right: 1px solid #e2e8f0; display: flex; flex-direction: column; position: relative; }
+                    .para-v2-col-right { display: flex; flex-direction: column; background: #fcfdff; position: relative; }
+                    .para-v2-col-head { height: 48px; padding: 0 16px; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+                    .para-v2-col-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 700; color: #0f172a; }
+                    .para-v2-ghost-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px; border: none; background: transparent; font-size: 12.5px; font-weight: 600; color: #475569; cursor: pointer; font-family: inherit; transition: all 0.14s; }
+                    .para-v2-ghost-btn:hover { background: #f1f5f9; color: #0f172a; }
+                    .para-v2-ghost-btn.blue { color: #2563eb; }
+                    .para-v2-ghost-btn.blue:hover { background: #eff6ff; color: #1d4ed8; }
+                    .para-v2-textarea { flex: 1; width: 100%; min-height: 270px; border: none; outline: none; resize: vertical; padding: 16px 18px; font-size: 14px; line-height: 1.75; color: #0f172a; background: transparent; font-family: inherit; }
+                    .para-v2-textarea::placeholder { color: #94a3b8; }
+                    .para-v2-paste-pill { position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border-radius: 999px; background: #ffffff; border: 1px solid #cbd5e1; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; box-shadow: 0 4px 12px rgba(15,23,42,0.06); transition: all 0.15s; z-index: 2; }
+                    .para-v2-paste-pill:hover { border-color: #2563eb; color: #2563eb; box-shadow: 0 6px 16px rgba(37,99,235,0.14); }
+                    .para-v2-col-foot { min-height: 38px; padding: 6px 16px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #64748b; }
+                    .para-v2-bottom-bar { padding: 12px 16px; border-top: 1px solid #e2e8f0; background: #f8fafc; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+                    .para-v2-kbd { display: inline-block; padding: 2px 7px; border-radius: 6px; border: 1px solid #cbd5e1; background: #ffffff; font-size: 11px; font-weight: 600; color: #475569; }
+                    .para-v2-proj-layout { display: grid; grid-template-columns: minmax(270px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
+                    .para-v2-proj-side, .para-v2-proj-main { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 20px; box-shadow: 0 4px 18px rgba(15,23,42,0.03); }
+                    .para-v2-step-num { width: 22px; height: 22px; border-radius: 50%; background: #2563eb; color: #ffffff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+                    .para-v2-bab-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 13px; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; text-align: left; transition: all 0.15s; }
+                    .para-v2-bab-btn:hover:not(:disabled) { border-color: #93c5fd; background: #f8fbff; }
+                    .para-v2-bab-btn.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; box-shadow: 0 2px 8px rgba(37,99,235,0.12); }
+                    .para-v2-bab-btn:disabled { opacity: 0.52; cursor: not-allowed; background: #f8fafc; }
+                    @media (max-width: 860px) {
+                        .para-v2-split-grid { grid-template-columns: 1fr; }
+                        .para-v2-col-left { border-right: none; border-bottom: 1px solid #e2e8f0; }
+                        .para-v2-proj-layout { grid-template-columns: 1fr; }
+                        .para-v2-switcher { grid-template-columns: 1fr; }
+                    }
+                </style>
 
-                <div class="card">
-                    <!-- Sumber Input Switcher -->
-                    <div
-                        style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border-light);">
-                        <div class="plag-mode-tabs" style="margin-bottom: 0; flex: 1 1 280px; max-width: 440px;"
-                            role="tablist">
-                            <button type="button" class="plag-mode-btn active" id="para-src-btn-text"
-                                onclick="setParaSourceMode('text')">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                                </svg>
-                                <span>Tempel Teks</span>
-                            </button>
-                            <button type="button" class="plag-mode-btn" id="para-src-btn-file"
-                                onclick="setParaSourceMode('file')">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                    <polyline points="17 8 12 3 7 8" />
-                                    <line x1="12" y1="3" x2="12" y2="15" />
-                                </svg>
-                                <span>Upload File</span>
-                            </button>
-                            <button type="button" class="plag-mode-btn" id="para-src-btn-project"
-                                onclick="setParaSourceMode('project')">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                                    <path
-                                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                                </svg>
-                                <span>Proyek Saya</span>
-                            </button>
-                        </div>
-                        <button type="button" class="btn-outline"
-                            style="padding: 7px 13px; font-size: 12.5px; flex-shrink: 0;"
-                            onclick="resetParaphraseStudio()">Reset</button>
+                <div class="para-v2-head">
+                    <div class="para-v2-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 20h9"></path>
+                            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                        </svg>
                     </div>
-
-                    <!-- Impor dari File -->
-                    <div id="para-import-file-box"
-                        style="display: none; margin-bottom: 14px; padding: 12px 14px; background: var(--bg-subtle); border: 1px dashed var(--border); border-radius: 10px;">
-                        <label class="form-label">Pilih File Skripsi / Referensi (.docx, .pdf, atau .txt)</label>
-                        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                            <input type="file" id="para-file-input" class="form-input" accept=".docx,.pdf,.txt"
-                                style="flex: 1; min-width: 220px; padding: 7px 10px; font-size: 13px;"
-                                onchange="importFileToParaphrase(this)">
-                        </div>
-                        <div id="para-file-status" style="font-size: 12px; color: var(--text-muted); margin-top: 6px;">
-                            Teks hasil ekstraksi langsung dimuat ke kotak di bawah (maks 15.000 karakter).</div>
-                    </div>
-
-                    <!-- Impor dari Proyek -->
-                    <div id="para-import-proj-box"
-                        style="display: none; margin-bottom: 14px; padding: 12px 14px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 10px;">
-                        <div class="form-row" style="margin-bottom: 0;">
-                            <div>
-                                <label class="form-label">Pilih Proyek Skripsi / Proposal</label>
-                                <select id="para-proj-select" class="form-select">
-                                    <option value="">-- Pilih proyek --</option>
-                                    @foreach($history as $item)
-                                        <option value="{{ $item->id }}">
-                                            {{ \Illuminate\Support\Str::limit($item->judul, 85) }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div>
-                                <label class="form-label">Pilih Bab yang Ingin Dimuat</label>
-                                <div style="display: flex; gap: 8px;">
-                                    <select id="para-proj-bab" class="form-select" style="flex: 1;">
-                                        <option value="bab1">Bab I — Pendahuluan</option>
-                                        <option value="bab2">Bab II — Tinjauan Pustaka</option>
-                                        <option value="bab3">Bab III — Metodologi</option>
-                                        <option value="bab4">Bab IV — Hasil &amp; Pembahasan</option>
-                                        <option value="bab5">Bab V — Penutup</option>
-                                    </select>
-                                    <button type="button" id="btn-load-para-proj" class="btn-outline"
-                                        style="white-space: nowrap;" onclick="importProjectBabToParaphrase()">Muat
-                                        Teks</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Opsi Gaya, Intensitas, & Istilah Terkunci (2 baris sejajar & 100% responsif) -->
-                    <div class="responsive-grid-2" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-bottom: 12px; align-items: end;">
-                        <div>
-                            <label class="form-label" for="para-style">Mode Parafrase</label>
-                            <select id="para-style" class="form-select" style="height: 40px;">
-                                <option value="natural" selected>Anti-Turnitin (Rombak Struktur Kalimat)</option>
-                                <option value="academic">Ilmiah Baku (Standar EYD V &amp; KBBI)</option>
-                                <option value="passive">Kalimat Pasif Ilmiah (Bab III &amp; IV)</option>
-                                <option value="humanize">Humanizer Natural (Bebas Gaya Kaku AI)</option>
-                                <option value="concise">Ringkas &amp; Padat</option>
-                                <option value="expand">Elaborasi Ilmiah Mendalam</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="form-label">Intensitas Perubahan</label>
-                            <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; min-height: 40px;">
-                                <button type="button" class="btn-outline para-int-btn" data-intensity="ringan" onclick="setParaIntensity('ringan', this)" style="min-height: 40px; padding: 6px; font-size: 12.5px; justify-content: center;">Ringan</button>
-                                <button type="button" class="btn-outline para-int-btn active" data-intensity="sedang" onclick="setParaIntensity('sedang', this)" style="min-height: 40px; padding: 6px; font-size: 12.5px; justify-content: center; background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; font-weight: 700;">Sedang</button>
-                                <button type="button" class="btn-outline para-int-btn" data-intensity="maksimal" onclick="setParaIntensity('maksimal', this)" style="min-height: 40px; padding: 6px; font-size: 12.5px; justify-content: center;">Maksimal</button>
-                            </div>
-                            <input type="hidden" id="para-intensity" value="sedang">
-                        </div>
-                    </div>
-
-                    <div style="margin-bottom: 14px;">
-                        <label class="form-label" for="para-preserve-terms">Istilah / Variabel Terkunci <span
-                                class="opt">(opsional · pisahkan dengan koma)</span></label>
-                        <input type="text" id="para-preserve-terms" class="form-input" style="height: 40px;"
-                            placeholder="cth: Naive Bayes, TF-IDF, turnover intention">
-                    </div>
-
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <div
-                            style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; gap: 8px;">
-                            <label class="form-label" style="margin-bottom: 0;">Naskah / Paragraf Asli <span
-                                    class="req">*</span></label>
-                            <span id="para-input-counter"
-                                style="font-size: 11.5px; color: var(--text-muted); font-weight: 500;">0 kata · 0
-                                karakter</span>
-                        </div>
-                        <textarea id="para-input" class="form-textarea" style="min-height: 155px; line-height: 1.65;"
-                            oninput="updateParaCounter()"
-                            placeholder="Tempelkan paragraf yang ingin diparafrase di sini (maks 15.000 karakter)..."></textarea>
-                    </div>
-
-                    <div class="card-footer-bar">
-                        <span class="footer-meta">SITASI IN-TEXT, ANGKA &amp; RUMUS OTOMATIS TERKUNCI</span>
-                        <button type="button" id="btn-paraphrase" class="btn-primary"
-                            onclick="handleParaphrase()">Parafrase Sekarang →</button>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Parafrase</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Tulis ulang naskah formal dengan kalimat baru tanpa menggeser maknanya — alur antarparagraf tetap terjaga.</p>
                     </div>
                 </div>
 
-                <div id="para-loading-box" style="display: none; margin-top: 16px;"></div>
+                <div class="para-v2-pills">
+                    <span class="para-v2-pill">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                        <span>Makna diperiksa ulang</span>
+                    </span>
+                    <span class="para-v2-pill">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                        <span>Selisih kata proporsional</span>
+                    </span>
+                    <span class="para-v2-pill">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>
+                        <span>Angka, nama &amp; kutipan dijaga</span>
+                    </span>
+                    <span class="para-v2-pill">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+                        <span>Naskah formal bahasa Indonesia</span>
+                    </span>
+                </div>
 
-                <!-- Hasil Parafrase Lengkap + Metrik & Diff -->
-                <div id="para-result-card" class="card" style="display: none; margin-top: 18px;">
-                    <div
-                        style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border-light); margin-bottom: 14px;">
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <span class="form-label" style="margin-bottom: 0; font-size: 14px;">Hasil Parafrase</span>
-                            <span id="para-metric-uniqueness"
-                                style="font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #dcfce7; color: #166534;">Keunikan
-                                -%</span>
-                            <span id="para-metric-sim"
-                                style="font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #eff6ff; color: #1d4ed8;">Kemiripan
-                                tersisa -%</span>
-                            <span id="para-metric-words"
-                                style="font-size: 11.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px; background: #f1f5f9; color: #475569;">0
-                                → 0 kata</span>
-                            <span id="para-metric-cites"
-                                style="display: none; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: #f0fdf4; color: #15803d;">0
-                                sitasi terjaga</span>
-                        </div>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                            <button type="button" class="btn-outline" id="para-view-clean-btn"
-                                style="padding: 5px 11px; font-size: 12px; background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; font-weight: 600;"
-                                onclick="switchParaResultView('clean')">Hasil Bersih</button>
-                            <button type="button" class="btn-outline" id="para-view-diff-btn"
-                                style="padding: 5px 11px; font-size: 12px;"
-                                onclick="switchParaResultView('diff')">Bandingkan Perubahan</button>
-                        </div>
-                    </div>
+                <!-- 2-Tab Switcher: Kalimat per Kalimat (Salin/Tempel) & Proyek Saya (Per Bab) -->
+                <div class="para-v2-switcher" role="tablist" aria-label="Mode Sumber Parafrase">
+                    <button type="button" class="para-v2-tab active" id="para-src-btn-text" role="tab" aria-selected="true" onclick="setParaSourceMode('text')">
+                        <span class="para-v2-tab-ico" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="17" x2="18" y2="17"/></svg>
+                        </span>
+                        <span>
+                            <span class="para-v2-tab-title">Kalimat per Kalimat</span>
+                            <span class="para-v2-tab-sub">Tempel teks hingga 15.000 karakter</span>
+                        </span>
+                    </button>
+                    <button type="button" class="para-v2-tab" id="para-src-btn-project" role="tab" aria-selected="false" onclick="setParaSourceMode('project')">
+                        <span class="para-v2-tab-ico" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+                        </span>
+                        <span>
+                            <span class="para-v2-tab-title">Proyek Saya</span>
+                            <span class="para-v2-tab-sub">Per bab, langsung dari proyekmu</span>
+                        </span>
+                    </button>
+                </div>
 
-                    <!-- View 1: Editable clean result -->
-                    <div id="para-view-clean">
-                        <textarea id="para-output" class="form-textarea"
-                            style="min-height: 170px; font-size: 14px; line-height: 1.75; color: var(--text-main); background: #fff;"></textarea>
-                    </div>
-
-                    <!-- View 2: Side-by-side Diff Highlight -->
-                    <div id="para-view-diff" style="display: none;">
-                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">
-                            <span
-                                style="display: inline-block; padding: 1px 6px; background: #dcfce7; color: #166534; border-radius: 4px; font-weight: 600;">Hijau</span>
-                            = frasa/kata baru hasil parafrase &nbsp;·&nbsp;
-                            <span
-                                style="display: inline-block; padding: 1px 6px; background: #fee2e2; color: #991b1b; border-radius: 4px; text-decoration: line-through;">Merah</span>
-                            = kata asli yang diganti
-                        </div>
-                        <div class="responsive-grid-2" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px;">
-                            <div style="padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fafafa;">
-                                <div style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px;">Teks Asli</div>
-                                <div id="para-diff-orig" style="font-size: 13.5px; line-height: 1.75; color: #334155;"></div>
+                <!-- ===================================================== -->
+                <!-- MODE 1: KALIMAT PER KALIMAT (SPLIT KIRI - KANAN)      -->
+                <!-- ===================================================== -->
+                <div id="para-pane-mode-text" class="para-v2-split-card">
+                    <div class="para-v2-split-grid">
+                        <!-- Kolom Kiri: Teks Asli -->
+                        <div class="para-v2-col-left">
+                            <div class="para-v2-col-head">
+                                <span class="para-v2-col-label">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                                    <span>Teks asli</span>
+                                </span>
+                                <div style="display: flex; align-items: center; gap: 4px;">
+                                    <button type="button" class="para-v2-ghost-btn blue" onclick="fillParaSampleText()">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+                                        <span>Coba contoh</span>
+                                    </button>
+                                    <button type="button" class="para-v2-ghost-btn" onclick="resetParaphraseStudio()">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
+                                        <span>Hapus</span>
+                                    </button>
+                                </div>
                             </div>
-                            <div
-                                style="padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 10px; background: #f8fbff;">
-                                <div
-                                    style="font-size: 11.5px; font-weight: 700; color: #1d4ed8; text-transform: uppercase; margin-bottom: 6px;">
-                                    Hasil Parafrase Baru</div>
-                                <div id="para-diff-new" style="font-size: 13.5px; line-height: 1.75; color: #0f172a;">
+
+                            <textarea id="para-input" class="para-v2-textarea" maxlength="15000"
+                                oninput="updateParaCounter()"
+                                onkeydown="if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); handleParaphrase(); }"
+                                placeholder="Tulis atau tempel teks di sini..."></textarea>
+
+                            <button type="button" id="para-floating-paste-btn" class="para-v2-paste-pill" onclick="pasteFromClipboardToPara()">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                                <span>Tempel teks</span>
+                            </button>
+
+                            <div class="para-v2-col-foot">
+                                <span id="para-input-words">0 kata</span>
+                                <span id="para-input-counter">0/15.000 karakter</span>
+                            </div>
+                        </div>
+
+                        <!-- Kolom Kanan: Hasil Parafrase -->
+                        <div class="para-v2-col-right">
+                            <div class="para-v2-col-head">
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <span class="para-v2-col-label">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg>
+                                        <span>Hasil parafrase</span>
+                                    </span>
+                                    <div id="para-view-toggle-group" style="display: none; gap: 4px;">
+                                        <button type="button" id="para-view-clean-btn" onclick="switchParaResultView('clean')"
+                                            style="padding: 3px 9px; font-size: 11.5px; border-radius: 6px; border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8; font-weight: 600; cursor: pointer; font-family: inherit;">Teks Bersih</button>
+                                        <button type="button" id="para-view-diff-btn" onclick="switchParaResultView('diff')"
+                                            style="padding: 3px 9px; font-size: 11.5px; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-weight: 600; cursor: pointer; font-family: inherit;">Perubahan</button>
+                                    </div>
+                                </div>
+                                <button type="button" id="para-copy-main-btn" class="para-v2-ghost-btn" onclick="copyParaphraseResult(this)">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                    <span>Salin hasil</span>
+                                </button>
+                            </div>
+
+                            <!-- Loading Shimmer di Kolom Kanan -->
+                            <div id="para-loading-box" style="display: none; padding: 22px 18px; flex: 1;"></div>
+
+                            <!-- Output Teks Bersih -->
+                            <div id="para-view-clean" style="flex: 1; display: flex; flex-direction: column;">
+                                <textarea id="para-output" class="para-v2-textarea" readonly
+                                    placeholder="Hasil parafrase akan muncul di sini."></textarea>
+                            </div>
+
+                            <!-- Output Perbandingan Kata -->
+                            <div id="para-view-diff" style="display: none; flex: 1; padding: 16px 18px; overflow-y: auto; max-height: 420px;">
+                                <div style="font-size: 11.5px; color: #64748b; margin-bottom: 10px;">
+                                    <span style="display:inline-block;padding:1px 6px;background:#dcfce7;color:#166534;border-radius:4px;font-weight:600;">Hijau</span> = kata baru &nbsp;&bull;&nbsp;
+                                    <span style="display:inline-block;padding:1px 6px;background:#fee2e2;color:#991b1b;border-radius:4px;text-decoration:line-through;">Merah</span> = kata asli yang diganti
+                                </div>
+                                <div id="para-diff-new" style="font-size: 13.8px; line-height: 1.75; color: #0f172a; margin-bottom: 12px;"></div>
+                                <details style="font-size: 12.5px; color: #475569;">
+                                    <summary style="cursor: pointer; font-weight: 600; margin-bottom: 6px;">Lihat kata asli yang diganti</summary>
+                                    <div id="para-diff-orig" style="font-size: 13px; line-height: 1.7; color: #475569; padding: 10px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;"></div>
+                                </details>
+                            </div>
+
+                            <div class="para-v2-col-foot" id="para-result-card">
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span id="para-metric-uniqueness" style="display:none; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #166534;"></span>
+                                    <span id="para-metric-sim" style="display:none; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8;"></span>
+                                    <span id="para-metric-words" style="font-size: 12px; color: #64748b;"></span>
+                                    <span id="para-metric-cites" style="display:none; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #f0fdf4; color: #15803d;"></span>
+                                </div>
+                                <button type="button" id="para-send-plag-btn" class="para-v2-ghost-btn blue" style="display: none; padding: 3px 8px; font-size: 11.5px;" onclick="sendParaphraseToPlagiarism()">
+                                    Cek Kemiripan →
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Baris Bawah: Gaya + Intensitas + Tombol Parafrase -->
+                    <div class="para-v2-bottom-bar">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 320px;">
+                            <select id="para-style" class="form-select" aria-label="Gaya Parafrase" style="height: 36px; width: auto; min-width: 195px; font-size: 12.5px; padding: 4px 28px 4px 10px;">
+                                <option value="natural" selected>Gaya: Ilmiah Formal (Anti-Turnitin)</option>
+                                <option value="academic">Gaya: Baku EYD V &amp; KBBI</option>
+                                <option value="passive">Gaya: Kalimat Pasif (Bab III &amp; IV)</option>
+                                <option value="humanize">Gaya: Natural Mengalir</option>
+                                <option value="concise">Gaya: Ringkas &amp; Padat</option>
+                            </select>
+                            <select id="para-intensity" class="form-select" aria-label="Intensitas Perubahan" style="height: 36px; width: auto; min-width: 145px; font-size: 12.5px; padding: 4px 28px 4px 10px;">
+                                <option value="ringan">Intensitas: Ringan</option>
+                                <option value="sedang" selected>Intensitas: Sedang</option>
+                                <option value="maksimal">Intensitas: Maksimal</option>
+                            </select>
+                            <input type="text" id="para-preserve-terms" class="form-input" style="height: 36px; width: auto; min-width: 190px; flex: 1 1 190px; max-width: 280px; font-size: 12.5px; padding: 4px 10px;"
+                                placeholder="Kunci istilah (opsional, pisah koma)">
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px; margin-left: auto;">
+                            <span style="font-size: 11.5px; color: #64748b; display: inline-flex; align-items: center; gap: 4px;">
+                                <span class="para-v2-kbd">Ctrl</span> + <span class="para-v2-kbd">Enter</span>
+                            </span>
+                            <button type="button" id="btn-paraphrase" class="btn-primary" style="padding: 9px 20px; border-radius: 12px; font-size: 13.5px;" onclick="handleParaphrase()">
+                                ✨ Parafrase
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===================================================== -->
+                <!-- MODE 2: PROYEK SAYA (PER BAB LANGSUNG DARI PROYEKMU)  -->
+                <!-- ===================================================== -->
+                <div id="para-pane-mode-project" style="display: none;">
+                    <div class="para-v2-proj-layout">
+                        <!-- Panel Kiri: Pilih Proyek & Klik Bab -->
+                        <div class="para-v2-proj-side">
+                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
+                                <span class="para-v2-step-num">1</span>
+                                <span style="font-size: 13.5px; font-weight: 700; color: #0f172a;">Pilih proyek</span>
+                            </div>
+                            <select id="para-proj-select" class="form-select" onchange="loadParaProjectChapters(this.value)" style="margin-bottom: 12px;">
+                                <option value="">— Pilih proyek —</option>
+                                @foreach($history as $item)
+                                    <option value="{{ $item->id }}">
+                                        {{ \Illuminate\Support\Str::limit($item->judul, 85) }}
+                                    </option>
+                                @endforeach
+                            </select>
+
+                            @if(count($history) === 0)
+                                <p style="font-size: 12.5px; color: #64748b; line-height: 1.55; margin-bottom: 14px;">
+                                    Belum ada proyek berisi naskah. Buat proyek dan susun naskahnya dulu, lalu kembali ke sini.
+                                </p>
+                            @endif
+
+                            <div id="para-proj-bab-list-wrap" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px solid #f1f5f9;">
+                                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
+                                    <span class="para-v2-step-num">2</span>
+                                    <span style="font-size: 13.5px; font-weight: 700; color: #0f172a;">Pilih bab untuk diparafrase</span>
+                                </div>
+                                <div id="para-proj-bab-buttons" style="display: flex; flex-direction: column; gap: 8px;"></div>
+                            </div>
+
+                            <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #f1f5f9; display: flex; flex-direction: column; gap: 10px; font-size: 12.3px; color: #475569; line-height: 1.55;">
+                                <div style="display: flex; gap: 9px; align-items: flex-start;">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                                    <span>Hasil tampil dulu untuk ditinjau. Naskah proyekmu baru berubah sesudah kamu klik <strong>Terapkan ke Proyek</strong>, dan tetap bisa diurungkan.</span>
+                                </div>
+                                <div style="display: flex; gap: 9px; align-items: flex-start;">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                                    <span>Paragraf tiap sub-bab diparafrase per bagian secara utuh. Judul sub-bab, tabel, bagan flowchart, rumus, angka, dan sitasi tidak dirusak.</span>
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="card-footer-bar" style="margin-top: 14px;">
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button type="button" class="btn-outline" style="padding: 6px 12px; font-size: 12.5px;"
-                                onclick="copyParaphraseResult(this)">Salin Teks</button>
-                            <button type="button" class="btn-outline" style="padding: 6px 12px; font-size: 12.5px;"
-                                onclick="downloadParaphraseTxt()">Unduh .txt</button>
-                            <button type="button" class="btn-outline" style="padding: 6px 12px; font-size: 12.5px;"
-                                onclick="reParaphraseOutput()">Parafrase Ulang ↻</button>
+                        <!-- Panel Kanan: Empty State / Review & Apply Per Bab -->
+                        <div class="para-v2-proj-main">
+                            <!-- Empty State Sebelum Bab Dipilih -->
+                            <div id="para-proj-empty-state" style="text-align: center; padding: 44px 18px;">
+                                <div style="width: 52px; height: 52px; border-radius: 14px; background: #f1f5f9; color: #475569; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 14px;">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                                </div>
+                                <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 6px;">Belum ada bab yang dibuka</h3>
+                                <p style="font-size: 13.5px; color: #64748b; max-width: 440px; margin: 0 auto 20px; line-height: 1.6;">
+                                    Pilih proyek, lalu klik sebuah <strong>bab</strong>. Hasil parafrasenya muncul di sini — bisa langsung diterapkan ke proyek atau disalin.
+                                </p>
+                                <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;">
+                                    <span style="display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:11px;border:1px solid #e2e8f0;background:#f8fafc;font-size:12.5px;font-weight:600;color:#334155;">
+                                        <span class="para-v2-step-num" style="width:19px;height:19px;font-size:11px;">1</span> Pilih proyek
+                                    </span>
+                                    <span style="display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:11px;border:1px solid #e2e8f0;background:#f8fafc;font-size:12.5px;font-weight:600;color:#334155;">
+                                        <span class="para-v2-step-num" style="width:19px;height:19px;font-size:11px;">2</span> Klik sebuah bab
+                                    </span>
+                                    <span style="display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:11px;border:1px solid #e2e8f0;background:#f8fafc;font-size:12.5px;font-weight:600;color:#334155;">
+                                        <span class="para-v2-step-num" style="width:19px;height:19px;font-size:11px;">3</span> Tinjau lalu terapkan
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Active Chapter Workspace -->
+                            <div id="para-proj-chapter-stage" style="display: none;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; margin-bottom: 14px;">
+                                    <div>
+                                        <div id="para-proj-active-title" style="font-size: 15.5px; font-weight: 700; color: #0f172a;">Bab I — Pendahuluan</div>
+                                        <div id="para-proj-active-meta" style="font-size: 12px; color: #64748b; margin-top: 2px;">Siap diparafrase per bagian sub-bab</div>
+                                    </div>
+                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                        <button type="button" id="btn-run-proj-bab-para" class="btn-primary" style="padding: 8px 16px; border-radius: 10px; font-size: 13px;" onclick="runProjectBabParaphrase()">
+                                            ✨ Parafrase Bab Ini
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="para-proj-loading-box" style="display: none; margin-bottom: 14px;"></div>
+
+                                <div id="para-proj-metrics-bar" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; padding: 9px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0;">
+                                    <div id="para-proj-metrics-pills" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px;"></div>
+                                    <div style="display: flex; gap: 5px;">
+                                        <button type="button" id="para-proj-tab-clean" onclick="switchProjParaView('clean')"
+                                            style="padding: 4px 10px; font-size: 11.5px; border-radius: 6px; border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8; font-weight: 600; cursor: pointer; font-family: inherit;">Teks Hasil</button>
+                                        <button type="button" id="para-proj-tab-orig" onclick="switchProjParaView('orig')"
+                                            style="padding: 4px 10px; font-size: 11.5px; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-weight: 600; cursor: pointer; font-family: inherit;">Naskah Asli</button>
+                                    </div>
+                                </div>
+
+                                <textarea id="para-proj-editor" class="form-textarea"
+                                    style="min-height: 310px; font-size: 13.8px; line-height: 1.75; background: #ffffff;"></textarea>
+
+                                <div id="para-proj-action-bar" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #e2e8f0;">
+                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                        <button type="button" class="btn-outline" style="padding: 8px 14px; font-size: 12.8px;" onclick="copyProjBabParaResult(this)">
+                                            Salin Hasil Bab
+                                        </button>
+                                        <button type="button" id="btn-undo-proj-bab" class="btn-outline" style="display: none; padding: 8px 14px; font-size: 12.8px; color: #b45309; border-color: #fcd34d; background: #fffbeb;" onclick="undoApplyProjectBabParaphrase()">
+                                            ↩ Urungkan ke Naskah Asli
+                                        </button>
+                                    </div>
+                                    <button type="button" id="btn-apply-proj-bab" class="btn-primary" style="padding: 9px 18px; border-radius: 10px; font-size: 13px;" onclick="applyParaphraseToProjectBab()">
+                                        ✓ Terapkan ke Bab Proyek
+                                    </button>
+                                </div>
+                            </div>
                         </div>
-                        <button type="button" class="btn-primary" style="padding: 7px 14px; font-size: 12.5px;"
-                            onclick="sendParaphraseToPlagiarism()">Cek Kemiripan Turnitin →</button>
                     </div>
                 </div>
             </section>
@@ -7436,8 +7562,18 @@
                 window.openUpgradeModal(msg, data && data.reason);
                 return true;
             }
+            const isDisruption = typeof window.isSystemDisruptionText === 'function' && window.isSystemDisruptionText(msg);
+            if (isDisruption && typeof window.showSystemNoticeModal === 'function') {
+                if (typeof inlineErrorFn === 'function') {
+                    inlineErrorFn(msg);
+                }
+                window.showSystemNoticeModal(msg, { isDisruption: true });
+                return false;
+            }
             if (typeof inlineErrorFn === 'function') {
                 inlineErrorFn(msg);
+            } else if (typeof window.showSystemNoticeModal === 'function') {
+                window.showSystemNoticeModal(msg);
             } else {
                 alert(msg);
             }
@@ -10180,116 +10316,98 @@
         }
 
         // =====================================================================
-        // 5. PARAFRASE AKADEMIK PRO (DIFF HIGHLIGHT, FILE/PROYEK IMPORT, & METRIK)
+        // 5. PARAFRASE 2-TAB (KALIMAT PER KALIMAT & PROYEK SAYA PER BAB)
         // =====================================================================
-        function setParaSourceMode(mode) {
-            ['text', 'file', 'project'].forEach(m => {
-                const btn = document.getElementById('para-src-btn-' + m);
-                if (btn) btn.classList.toggle('active', m === mode);
-            });
-            const fBox = document.getElementById('para-import-file-box');
-            const pBox = document.getElementById('para-import-proj-box');
-            if (fBox) fBox.style.display = mode === 'file' ? 'block' : 'none';
-            if (pBox) pBox.style.display = mode === 'project' ? 'block' : 'none';
-        }
+        const PARA_BAB_LABELS = {
+            bab1: 'Bab I — Pendahuluan',
+            bab2: 'Bab II — Tinjauan Pustaka',
+            bab3: 'Bab III — Metode Penelitian',
+            bab4: 'Bab IV — Hasil & Pembahasan',
+            bab5: 'Bab V — Penutup'
+        };
+        let paraProjState = {
+            projectId: '',
+            unlocked: true,
+            chapters: {},
+            activeBab: '',
+            resultsCache: {},
+            appliedOriginals: {}
+        };
 
-        function setParaIntensity(level, btn) {
-            const hidden = document.getElementById('para-intensity');
-            if (hidden) hidden.value = level;
-            document.querySelectorAll('.para-int-btn').forEach(b => {
-                b.style.background = '#fff';
-                b.style.color = '#334155';
-                b.style.borderColor = '#e2e8f0';
-                b.style.fontWeight = '500';
-            });
-            if (btn) {
-                btn.style.background = '#eff6ff';
-                btn.style.color = '#1d4ed8';
-                btn.style.borderColor = '#93c5fd';
-                btn.style.fontWeight = '700';
+        function setParaSourceMode(mode) {
+            const isProj = (mode === 'project');
+            const btnText = document.getElementById('para-src-btn-text');
+            const btnProj = document.getElementById('para-src-btn-project');
+            const paneText = document.getElementById('para-pane-mode-text');
+            const paneProj = document.getElementById('para-pane-mode-project');
+            if (btnText) {
+                btnText.classList.toggle('active', !isProj);
+                btnText.setAttribute('aria-selected', !isProj ? 'true' : 'false');
             }
+            if (btnProj) {
+                btnProj.classList.toggle('active', isProj);
+                btnProj.setAttribute('aria-selected', isProj ? 'true' : 'false');
+            }
+            if (paneText) paneText.style.display = !isProj ? 'block' : 'none';
+            if (paneProj) paneProj.style.display = isProj ? 'block' : 'none';
         }
 
         function updateParaCounter() {
-            const val = (document.getElementById('para-input')?.value || '').trim();
-            const words = val ? val.split(/\s+/).filter(Boolean).length : 0;
-            const el = document.getElementById('para-input-counter');
-            if (el) el.textContent = `${words} kata · ${val.length} karakter`;
+            const raw = document.getElementById('para-input')?.value || '';
+            const trimmed = raw.trim();
+            const words = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+            const wEl = document.getElementById('para-input-words');
+            const cEl = document.getElementById('para-input-counter');
+            const pasteBtn = document.getElementById('para-floating-paste-btn');
+            if (wEl) wEl.textContent = `${words.toLocaleString('id-ID')} kata`;
+            if (cEl) cEl.textContent = `${raw.length.toLocaleString('id-ID')}/15.000 karakter`;
+            if (pasteBtn) pasteBtn.style.display = raw.length > 0 ? 'none' : 'inline-flex';
+        }
+
+        function fillParaSampleText() {
+            const ta = document.getElementById('para-input');
+            if (!ta) return;
+            ta.value = 'Perkembangan teknologi kecerdasan buatan pada sektor layanan publik mendorong transformasi pengolahan data menjadi lebih cepat dan akurat. Namun, penelitian Nasution & Sriani (2025) menunjukkan bahwa tingkat adopsi sistem informasi di tingkat daerah masih menghadapi kendala kesiapan infrastruktur sebesar 42,5% serta keterbatasan literasi digital aparatur (Abdurohim et al., 2024). Oleh karena itu, kajian ini bertujuan mengevaluasi pengaruh kualitas sistem dan kemudahan penggunaan terhadap efektivitas kerja pegawai.';
+            updateParaCounter();
+            ta.focus();
+        }
+
+        async function pasteFromClipboardToPara() {
+            const ta = document.getElementById('para-input');
+            if (!ta) return;
+            try {
+                if (navigator.clipboard && navigator.clipboard.readText) {
+                    const clip = await navigator.clipboard.readText();
+                    if (clip) {
+                        ta.value = clip.slice(0, 15000);
+                        updateParaCounter();
+                        ta.focus();
+                        return;
+                    }
+                }
+            } catch (e) {}
+            ta.focus();
         }
 
         function resetParaphraseStudio() {
             const inp = document.getElementById('para-input');
+            const out = document.getElementById('para-output');
             const terms = document.getElementById('para-preserve-terms');
-            const card = document.getElementById('para-result-card');
+            const toggleGrp = document.getElementById('para-view-toggle-group');
+            const plagBtn = document.getElementById('para-send-plag-btn');
             if (inp) inp.value = '';
+            if (out) { out.value = ''; out.readOnly = true; }
             if (terms) terms.value = '';
-            if (card) card.style.display = 'none';
+            if (toggleGrp) toggleGrp.style.display = 'none';
+            if (plagBtn) plagBtn.style.display = 'none';
+            ['para-metric-uniqueness', 'para-metric-sim', 'para-metric-cites'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) { el.style.display = 'none'; el.textContent = ''; }
+            });
+            const wEl = document.getElementById('para-metric-words');
+            if (wEl) wEl.textContent = '';
+            switchParaResultView('clean');
             updateParaCounter();
-        }
-
-        async function importFileToParaphrase(input) {
-            if (!input.files || !input.files[0]) return;
-            const file = input.files[0];
-            const status = document.getElementById('para-file-status');
-            const ta = document.getElementById('para-input');
-            const nameLower = file.name.toLowerCase();
-            if (status) status.textContent = `Membaca teks dari ${file.name}...`;
-            try {
-                let extracted = '';
-                if (nameLower.endsWith('.txt')) {
-                    extracted = await file.text();
-                } else if (nameLower.endsWith('.pdf')) {
-                    extracted = await extractPdfTextInBrowser(file);
-                } else if (nameLower.endsWith('.docx')) {
-                    const fd = new FormData();
-                    fd.append('file', file);
-                    const res = await fetch("{{ route('tools.extract.docxText') }}", {
-                        method: 'POST',
-                        headers: { 'X-CSRF-TOKEN': csrfToken },
-                        body: fd
-                    });
-                    const d = await res.json();
-                    if (!res.ok || d.status !== 'success') throw new Error(d.message || 'Gagal membaca .docx');
-                    extracted = d.text || '';
-                } else {
-                    throw new Error('Format harus .docx, .pdf, atau .txt');
-                }
-                extracted = extracted.trim().slice(0, 14000);
-                if (!extracted) throw new Error('Teks kosong atau dokumen berupa scan gambar.');
-                if (ta) ta.value = extracted;
-                updateParaCounter();
-                if (status) status.innerHTML = `<strong style="color:#16a34a;">Berhasil dimuat:</strong> ${escapeHtml(file.name)} (${extracted.split(/\s+/).length} kata). Kamu bisa mengedit atau memilih paragraf spesifik di bawah sebelum parafrase.`;
-            } catch (err) {
-                if (status) status.innerHTML = `<span style="color:#dc2626;">Gagal: ${escapeHtml(err.message)}</span>`;
-            }
-        }
-
-        async function importProjectBabToParaphrase() {
-            const pid = document.getElementById('para-proj-select')?.value;
-            const bab = document.getElementById('para-proj-bab')?.value || 'bab1';
-            const btn = document.getElementById('btn-load-para-proj');
-            if (!pid) {
-                alert('Pilih proyek terlebih dahulu.');
-                return;
-            }
-            if (btn) { btn.disabled = true; btn.textContent = 'Memuat...'; }
-            try {
-                const res = await fetch(`/project/${pid}/chapters-text`);
-                const d = await res.json();
-                if (!res.ok || d.status !== 'success') throw new Error(d.message || 'Gagal mengambil naskah proyek.');
-                const txt = ((d.chapters && d.chapters[bab]) || '').trim();
-                if (!txt) {
-                    alert('Isi bab yang dipilih masih kosong. Silakan pilih bab lain yang sudah di-generate.');
-                    return;
-                }
-                const ta = document.getElementById('para-input');
-                if (ta) ta.value = txt.slice(0, 14000);
-                updateParaCounter();
-            } catch (e) {
-                alert(e.message || 'Gagal memuat bab proyek.');
-            } finally {
-                if (btn) { btn.disabled = false; btn.textContent = 'Muat Teks'; }
-            }
         }
 
         function switchParaResultView(view) {
@@ -10297,16 +10415,16 @@
             const diffPane = document.getElementById('para-view-diff');
             const cleanBtn = document.getElementById('para-view-clean-btn');
             const diffBtn = document.getElementById('para-view-diff-btn');
-            if (cleanPane) cleanPane.style.display = view === 'clean' ? 'block' : 'none';
+            if (cleanPane) cleanPane.style.display = view === 'clean' ? 'flex' : 'none';
             if (diffPane) diffPane.style.display = view === 'diff' ? 'block' : 'none';
             if (cleanBtn) {
                 cleanBtn.style.background = view === 'clean' ? '#eff6ff' : '#fff';
-                cleanBtn.style.color = view === 'clean' ? '#1d4ed8' : '#334155';
+                cleanBtn.style.color = view === 'clean' ? '#1d4ed8' : '#475569';
                 cleanBtn.style.borderColor = view === 'clean' ? '#93c5fd' : '#e2e8f0';
             }
             if (diffBtn) {
                 diffBtn.style.background = view === 'diff' ? '#eff6ff' : '#fff';
-                diffBtn.style.color = view === 'diff' ? '#1d4ed8' : '#334155';
+                diffBtn.style.color = view === 'diff' ? '#1d4ed8' : '#475569';
                 diffBtn.style.borderColor = view === 'diff' ? '#93c5fd' : '#e2e8f0';
             }
         }
@@ -10342,36 +10460,19 @@
 
         function copyParaphraseResult(btn) {
             const out = (document.getElementById('para-output')?.value || '').trim();
-            if (!out) return;
+            if (!out) {
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal('Belum ada hasil parafrase untuk disalin.');
+                }
+                return;
+            }
             navigator.clipboard.writeText(out).then(() => {
                 if (!btn) return;
-                const prev = btn.textContent;
-                btn.textContent = '✓ Tersalin!';
-                setTimeout(() => { btn.textContent = prev; }, 1600);
+                const span = btn.querySelector('span') || btn;
+                const prev = span.textContent;
+                span.textContent = '✓ Tersalin!';
+                setTimeout(() => { span.textContent = prev; }, 1600);
             });
-        }
-
-        function downloadParaphraseTxt() {
-            const out = (document.getElementById('para-output')?.value || '').trim();
-            if (!out) return;
-            const blob = new Blob([out], { type: 'text/plain;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'Hasil_Parafrase_SkripsiLab.txt';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-        }
-
-        function reParaphraseOutput() {
-            const out = (document.getElementById('para-output')?.value || '').trim();
-            const inp = document.getElementById('para-input');
-            if (!out || !inp) return;
-            inp.value = out;
-            updateParaCounter();
-            handleParaphrase();
         }
 
         function sendParaphraseToPlagiarism() {
@@ -10392,14 +10493,21 @@
             const intensity = document.getElementById('para-intensity')?.value || 'sedang';
             const preserve_terms = (document.getElementById('para-preserve-terms')?.value || '').trim();
             if (text.length < 15) {
-                alert('Masukkan minimal 1 kalimat lengkap (15 karakter) untuk diparafrase.');
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal('Masukkan minimal 1 kalimat lengkap (15 karakter) untuk diparafrase.');
+                } else {
+                    alert('Masukkan minimal 1 kalimat lengkap (15 karakter) untuk diparafrase.');
+                }
                 return;
             }
             const btn = document.getElementById('btn-paraphrase');
+            const cleanView = document.getElementById('para-view-clean');
+            const diffView = document.getElementById('para-view-diff');
             btn.disabled = true;
-            btn.innerHTML = '<span class="ai-spinner"></span><span>Memproses Parafrase Pro...</span>';
-            document.getElementById('para-result-card').style.display = 'none';
-            renderLoadingCard('para-loading-box', 'AI sedang merombak struktur kalimat & mengunci sitasi...', 'Menurunkan kemiripan Turnitin tanpa mengubah makna ilmiah, angka, dan sitasi dalam kurung...');
+            btn.innerHTML = '<span class="ai-spinner"></span><span>Memproses...</span>';
+            if (cleanView) cleanView.style.display = 'none';
+            if (diffView) diffView.style.display = 'none';
+            renderLoadingCard('para-loading-box', 'Menulis ulang kalimat & menjaga makna ilmiah...', 'Angka, istilah kunci, dan kutipan sitasi dijaga tetap utuh...');
 
             try {
                 const res = await fetch("{{ route('tools.paraphrase') }}", {
@@ -10410,15 +10518,21 @@
                 const data = await res.json();
                 if (data.status === 'success') {
                     const outEl = document.getElementById('para-output');
-                    if (outEl) outEl.value = data.result;
+                    if (outEl) {
+                        outEl.value = data.result;
+                        outEl.readOnly = false;
+                    }
                     const m = data.metrics || {};
                     const uEl = document.getElementById('para-metric-uniqueness');
                     const sEl = document.getElementById('para-metric-sim');
                     const wEl = document.getElementById('para-metric-words');
                     const cEl = document.getElementById('para-metric-cites');
-                    if (uEl) uEl.textContent = `Keunikan ${m.uniqueness_score ?? '-'}%`;
-                    if (sEl) sEl.textContent = `Kemiripan tersisa ${m.ngram_similarity ?? '-'}%`;
-                    if (wEl) wEl.textContent = `${m.original_words ?? 0} → ${m.result_words ?? 0} kata`;
+                    const toggleGrp = document.getElementById('para-view-toggle-group');
+                    const plagBtn = document.getElementById('para-send-plag-btn');
+
+                    if (uEl) { uEl.style.display = 'inline-block'; uEl.textContent = `Keunikan ${m.uniqueness_score ?? '-'}%`; }
+                    if (sEl) { sEl.style.display = 'inline-block'; sEl.textContent = `Kemiripan ${m.ngram_similarity ?? '-'}%`; }
+                    if (wEl) { wEl.textContent = `${m.original_words ?? 0} → ${m.result_words ?? 0} kata`; }
                     if (cEl) {
                         if ((m.citations_detected || 0) > 0) {
                             cEl.style.display = 'inline-block';
@@ -10427,19 +10541,333 @@
                             cEl.style.display = 'none';
                         }
                     }
+                    if (toggleGrp) toggleGrp.style.display = 'inline-flex';
+                    if (plagBtn) plagBtn.style.display = 'inline-flex';
                     renderParaphraseWordDiff(text, data.result);
                     switchParaResultView('clean');
-                    document.getElementById('para-result-card').style.display = 'block';
-                    document.getElementById('para-result-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 } else {
+                    switchParaResultView('clean');
                     handleToolQuotaOrError(res, data, 'Gagal memproses parafrase.');
                 }
             } catch (e) {
-                alert('Gagal memproses parafrase.');
+                switchParaResultView('clean');
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal('Sistem sedang mengalami gangguan sementara. Silakan tunggu beberapa saat atau hubungi pengembang website.', { isDisruption: true });
+                }
             } finally {
                 hideLoadingCard('para-loading-box');
                 btn.disabled = false;
-                btn.innerText = 'Parafrase Sekarang →';
+                btn.innerHTML = '✨ Parafrase';
+            }
+        }
+
+        // ---- MODE 2: PROYEK SAYA (PER BAB LANGSUNG DARI PROYEK) ----
+        async function loadParaProjectChapters(pid) {
+            const listWrap = document.getElementById('para-proj-bab-list-wrap');
+            const btnsBox = document.getElementById('para-proj-bab-buttons');
+            const emptyState = document.getElementById('para-proj-empty-state');
+            const stage = document.getElementById('para-proj-chapter-stage');
+
+            paraProjState.projectId = pid || '';
+            paraProjState.activeBab = '';
+            paraProjState.chapters = {};
+            if (stage) stage.style.display = 'none';
+            if (emptyState) emptyState.style.display = 'block';
+
+            if (!pid) {
+                if (listWrap) listWrap.style.display = 'none';
+                return;
+            }
+
+            if (listWrap) listWrap.style.display = 'block';
+            if (btnsBox) btnsBox.innerHTML = '<div style="font-size:12.5px;color:#64748b;padding:8px 4px;">Memuat daftar bab proyek...</div>';
+
+            try {
+                const res = await fetch(`/project/${pid}/chapters-text`);
+                const d = await res.json();
+                if (!res.ok || d.status !== 'success') {
+                    throw new Error(d.message || 'Gagal mengambil bab proyek.');
+                }
+                paraProjState.unlocked = !!d.unlocked;
+                paraProjState.chapters = d.chapters || {};
+                renderParaProjectBabButtons();
+            } catch (e) {
+                if (btnsBox) btnsBox.innerHTML = `<div style="font-size:12.5px;color:#dc2626;padding:8px 4px;">${escapeHtml(e.message || 'Gagal memuat bab proyek.')}</div>`;
+            }
+        }
+
+        function renderParaProjectBabButtons() {
+            const btnsBox = document.getElementById('para-proj-bab-buttons');
+            if (!btnsBox) return;
+            const keys = ['bab1', 'bab2', 'bab3', 'bab4', 'bab5'];
+            btnsBox.innerHTML = keys.map(babKey => {
+                const txt = (paraProjState.chapters[babKey] || '').trim();
+                const locked = (!paraProjState.unlocked && babKey !== 'bab1');
+                const words = txt ? txt.split(/\s+/).filter(Boolean).length : 0;
+                const cacheKey = `${paraProjState.projectId}:${babKey}`;
+                const cached = !!paraProjState.resultsCache[cacheKey];
+                const isAct = (paraProjState.activeBab === babKey);
+
+                let badgeHtml = '';
+                if (locked) {
+                    badgeHtml = '<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#b45309;font-weight:600;">Terkunci</span>';
+                } else if (!txt) {
+                    badgeHtml = '<span style="font-size:11px;color:#94a3b8;font-weight:500;">Belum disusun</span>';
+                } else if (cached) {
+                    badgeHtml = `<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:700;">✓ Ditinjau (${words.toLocaleString('id-ID')} kata)</span>`;
+                } else {
+                    badgeHtml = `<span style="font-size:11.5px;color:#64748b;font-weight:500;">${words.toLocaleString('id-ID')} kata</span>`;
+                }
+
+                return `<button type="button" class="para-v2-bab-btn ${isAct ? 'active' : ''}" ${(!txt && !locked) ? 'disabled' : ''} onclick="selectParaProjectBab('${babKey}')">
+                    <span>${escapeHtml(PARA_BAB_LABELS[babKey] || babKey)}</span>
+                    ${badgeHtml}
+                </button>`;
+            }).join('');
+        }
+
+        function selectParaProjectBab(babKey) {
+            if (!paraProjState.unlocked && babKey !== 'bab1') {
+                if (typeof window.openUpgradeModal === 'function') {
+                    window.openUpgradeModal('Buka akses penuh Bab II–V dengan Paket Starter atau Pro untuk memparafrase seluruh bab proyekmu.');
+                }
+                return;
+            }
+            const origTxt = (paraProjState.chapters[babKey] || '').trim();
+            if (!origTxt) return;
+
+            paraProjState.activeBab = babKey;
+            renderParaProjectBabButtons();
+
+            const emptyState = document.getElementById('para-proj-empty-state');
+            const stage = document.getElementById('para-proj-chapter-stage');
+            const titleEl = document.getElementById('para-proj-active-title');
+            const metaEl = document.getElementById('para-proj-active-meta');
+            const editorEl = document.getElementById('para-proj-editor');
+            const metricsBar = document.getElementById('para-proj-metrics-bar');
+            const actionBar = document.getElementById('para-proj-action-bar');
+            const runBtn = document.getElementById('btn-run-proj-bab-para');
+            const undoBtn = document.getElementById('btn-undo-proj-bab');
+
+            if (emptyState) emptyState.style.display = 'none';
+            if (stage) stage.style.display = 'block';
+            if (titleEl) titleEl.textContent = PARA_BAB_LABELS[babKey] || babKey;
+
+            const words = origTxt.split(/\s+/).filter(Boolean).length;
+            const cacheKey = `${paraProjState.projectId}:${babKey}`;
+            const cached = paraProjState.resultsCache[cacheKey];
+
+            if (cached) {
+                if (metaEl) metaEl.textContent = `Hasil parafrase siap ditinjau (${words.toLocaleString('id-ID')} kata asli) — klik Terapkan ke Bab Proyek jika sudah sesuai.`;
+                if (editorEl) { editorEl.value = cached.result; editorEl.readOnly = false; }
+                if (runBtn) runBtn.innerHTML = '↻ Parafrase Ulang Bab Ini';
+                renderProjBabMetrics(cached.metrics);
+                if (metricsBar) metricsBar.style.display = 'flex';
+                if (actionBar) actionBar.style.display = 'flex';
+                if (undoBtn) undoBtn.style.display = paraProjState.appliedOriginals[cacheKey] ? 'inline-flex' : 'none';
+                switchProjParaView('clean');
+            } else {
+                if (metaEl) metaEl.textContent = `${words.toLocaleString('id-ID')} kata ditemukan di proyek — klik "Parafrase Bab Ini" untuk memproses seluruh sub-bab.`;
+                if (editorEl) { editorEl.value = origTxt; editorEl.readOnly = true; }
+                if (runBtn) runBtn.innerHTML = '✨ Parafrase Bab Ini';
+                if (metricsBar) metricsBar.style.display = 'none';
+                if (actionBar) actionBar.style.display = 'none';
+            }
+        }
+
+        function renderProjBabMetrics(m) {
+            const box = document.getElementById('para-proj-metrics-pills');
+            if (!box || !m) return;
+            let html = `<span style="font-weight:700;padding:2px 9px;border-radius:999px;background:#dcfce7;color:#166534;">Keunikan ${m.uniqueness_score ?? '-'}%</span>`;
+            html += `<span style="font-weight:600;padding:2px 9px;border-radius:999px;background:#eff6ff;color:#1d4ed8;">${m.original_words ?? 0} → ${m.result_words ?? 0} kata</span>`;
+            if ((m.citations_detected || 0) > 0) {
+                html += `<span style="font-weight:600;padding:2px 9px;border-radius:999px;background:#f0fdf4;color:#15803d;">${m.citations_preserved}/${m.citations_detected} sitasi terjaga</span>`;
+            }
+            box.innerHTML = html;
+        }
+
+        function switchProjParaView(mode) {
+            const cacheKey = `${paraProjState.projectId}:${paraProjState.activeBab}`;
+            const cached = paraProjState.resultsCache[cacheKey];
+            const editorEl = document.getElementById('para-proj-editor');
+            const btnClean = document.getElementById('para-proj-tab-clean');
+            const btnOrig = document.getElementById('para-proj-tab-orig');
+            if (!cached || !editorEl) return;
+
+            if (mode === 'orig') {
+                editorEl.value = cached.original;
+                editorEl.readOnly = true;
+            } else {
+                editorEl.value = cached.result;
+                editorEl.readOnly = false;
+            }
+            if (btnClean) {
+                btnClean.style.background = mode === 'clean' ? '#eff6ff' : '#fff';
+                btnClean.style.color = mode === 'clean' ? '#1d4ed8' : '#475569';
+                btnClean.style.borderColor = mode === 'clean' ? '#93c5fd' : '#e2e8f0';
+            }
+            if (btnOrig) {
+                btnOrig.style.background = mode === 'orig' ? '#eff6ff' : '#fff';
+                btnOrig.style.color = mode === 'orig' ? '#1d4ed8' : '#475569';
+                btnOrig.style.borderColor = mode === 'orig' ? '#93c5fd' : '#e2e8f0';
+            }
+        }
+
+        async function runProjectBabParaphrase() {
+            const pid = paraProjState.projectId;
+            const babKey = paraProjState.activeBab;
+            if (!pid || !babKey) return;
+
+            const origTxt = (paraProjState.chapters[babKey] || '').trim();
+            if (origTxt.length < 15) return;
+
+            const runBtn = document.getElementById('btn-run-proj-bab-para');
+            const editorEl = document.getElementById('para-proj-editor');
+            const metricsBar = document.getElementById('para-proj-metrics-bar');
+            const actionBar = document.getElementById('para-proj-action-bar');
+            const style = document.getElementById('para-style')?.value || 'natural';
+            const intensity = document.getElementById('para-intensity')?.value || 'sedang';
+            const preserve_terms = (document.getElementById('para-preserve-terms')?.value || '').trim();
+
+            if (runBtn) { runBtn.disabled = true; runBtn.innerHTML = '<span class="ai-spinner"></span><span>Memparafrase Bab...</span>'; }
+            if (editorEl) editorEl.style.display = 'none';
+            if (metricsBar) metricsBar.style.display = 'none';
+            if (actionBar) actionBar.style.display = 'none';
+            renderLoadingCard('para-proj-loading-box', `Memparafrase ${PARA_BAB_LABELS[babKey]} per bagian sub-bab...`, 'Judul sub-bab, tabel, bagan flowchart, angka, dan sitasi dijaga utuh...');
+
+            try {
+                const res = await fetch("{{ route('tools.paraphrase') }}", {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                    body: JSON.stringify({ text: origTxt, style, intensity, preserve_terms, model: getSelectedModel() })
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    const cacheKey = `${pid}:${babKey}`;
+                    paraProjState.resultsCache[cacheKey] = {
+                        original: origTxt,
+                        result: data.result,
+                        metrics: data.metrics || {}
+                    };
+                    if (editorEl) {
+                        editorEl.style.display = 'block';
+                        editorEl.value = data.result;
+                        editorEl.readOnly = false;
+                        editorEl.oninput = function () {
+                            if (paraProjState.resultsCache[cacheKey]) {
+                                paraProjState.resultsCache[cacheKey].result = editorEl.value;
+                            }
+                        };
+                    }
+                    renderProjBabMetrics(data.metrics || {});
+                    if (metricsBar) metricsBar.style.display = 'flex';
+                    if (actionBar) actionBar.style.display = 'flex';
+                    renderParaProjectBabButtons();
+                } else {
+                    if (editorEl) editorEl.style.display = 'block';
+                    handleToolQuotaOrError(res, data, 'Gagal memparafrase bab proyek.');
+                }
+            } catch (e) {
+                if (editorEl) editorEl.style.display = 'block';
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal('Sistem sedang mengalami gangguan sementara. Silakan tunggu beberapa saat atau hubungi pengembang website.', { isDisruption: true });
+                }
+            } finally {
+                hideLoadingCard('para-proj-loading-box');
+                if (runBtn) {
+                    runBtn.disabled = false;
+                    const hasRes = !!paraProjState.resultsCache[`${pid}:${babKey}`];
+                    runBtn.innerHTML = hasRes ? '↻ Parafrase Ulang Bab Ini' : '✨ Parafrase Bab Ini';
+                }
+            }
+        }
+
+        function copyProjBabParaResult(btn) {
+            const cacheKey = `${paraProjState.projectId}:${paraProjState.activeBab}`;
+            const cached = paraProjState.resultsCache[cacheKey];
+            const txt = ((cached && cached.result) || document.getElementById('para-proj-editor')?.value || '').trim();
+            if (!txt) return;
+            navigator.clipboard.writeText(txt).then(() => {
+                if (!btn) return;
+                const prev = btn.textContent;
+                btn.textContent = '✓ Tersalin!';
+                setTimeout(() => { btn.textContent = prev; }, 1600);
+            });
+        }
+
+        async function applyParaphraseToProjectBab() {
+            const pid = paraProjState.projectId;
+            const babKey = paraProjState.activeBab;
+            const cacheKey = `${pid}:${babKey}`;
+            const cached = paraProjState.resultsCache[cacheKey];
+            if (!pid || !babKey || !cached) return;
+
+            const newContent = (cached.result || '').trim();
+            if (!newContent) return;
+
+            const btn = document.getElementById('btn-apply-proj-bab');
+            const undoBtn = document.getElementById('btn-undo-proj-bab');
+            if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan ke Proyek...'; }
+
+            try {
+                if (!paraProjState.appliedOriginals[cacheKey]) {
+                    paraProjState.appliedOriginals[cacheKey] = cached.original;
+                }
+                const res = await fetch(`/project/${pid}/save-chapter`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                    body: JSON.stringify({ chapter: babKey, content: newContent })
+                });
+                const d = await res.json();
+                if (!res.ok || d.status !== 'success') {
+                    throw new Error(d.message || 'Gagal menerapkan hasil parafrase ke bab proyek.');
+                }
+                paraProjState.chapters[babKey] = newContent;
+                if (undoBtn) undoBtn.style.display = 'inline-flex';
+                if (btn) btn.textContent = '✓ Berhasil Diterapkan ke Proyek!';
+                setTimeout(() => { if (btn) btn.textContent = '✓ Terapkan ke Bab Proyek'; }, 2200);
+            } catch (e) {
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal(e.message || 'Gagal menyimpan bab proyek.');
+                }
+                if (btn) btn.textContent = '✓ Terapkan ke Bab Proyek';
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function undoApplyProjectBabParaphrase() {
+            const pid = paraProjState.projectId;
+            const babKey = paraProjState.activeBab;
+            const cacheKey = `${pid}:${babKey}`;
+            const origBackup = paraProjState.appliedOriginals[cacheKey];
+            if (!pid || !babKey || !origBackup) return;
+
+            const undoBtn = document.getElementById('btn-undo-proj-bab');
+            if (undoBtn) { undoBtn.disabled = true; undoBtn.textContent = 'Mengembalikan...'; }
+
+            try {
+                const res = await fetch(`/project/${pid}/save-chapter`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                    body: JSON.stringify({ chapter: babKey, content: origBackup })
+                });
+                const d = await res.json();
+                if (!res.ok || d.status !== 'success') {
+                    throw new Error(d.message || 'Gagal mengembalikan naskah asli.');
+                }
+                paraProjState.chapters[babKey] = origBackup;
+                delete paraProjState.appliedOriginals[cacheKey];
+                if (undoBtn) undoBtn.style.display = 'none';
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal(`${PARA_BAB_LABELS[babKey]} berhasil dikembalikan ke naskah asli sebelum parafrase.`);
+                }
+            } catch (e) {
+                if (typeof window.showSystemNoticeModal === 'function') {
+                    window.showSystemNoticeModal(e.message || 'Gagal mengembalikan naskah asli.');
+                }
+            } finally {
+                if (undoBtn) { undoBtn.disabled = false; undoBtn.textContent = '↩ Urungkan ke Naskah Asli'; }
             }
         }
 

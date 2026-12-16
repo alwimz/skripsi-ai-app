@@ -714,5 +714,79 @@ class AuditUpgradesTest extends TestCase
                 $this->assertStringContainsString('"@type":"FAQPage"', (string) $artRes->getContent());
             }
         }
+
+        // 14. Verifikasi API Key yang ditambahkan akun Owner/Admin otomatis dapat dipakai akun mahasiswa lain (Starter/Free),
+        //     fallback HTTP 402 v4-pro -> flash, pesan gangguan sistem bersih, dan Parafrase 2-Tab (Salin & Proyek Per Bab tanpa .docx)
+        $adminOwner = \App\Models\User::firstOrCreate(
+            ['email' => 'muhalwisyahrir@gmail.com'],
+            ['name' => 'Owner Admin', 'password' => bcrypt('secret123')]
+        );
+        $starterStudent = \App\Models\User::firstOrCreate(
+            ['email' => 'ciyylarr@gmail.com'],
+            ['name' => 'ciyylarr', 'password' => bcrypt('secret123'), 'plan_code' => 'starter', 'plan_expires_at' => now()->addMonth()]
+        );
+        $adminKeyRow = [
+            'user_id' => $adminOwner->id,
+            'key' => \Illuminate\Support\Facades\Crypt::encryptString('sk-admin-shared-pool-key-999999'),
+            'is_active' => true,
+            'usage_count' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('api_keys', 'provider')) {
+            $adminKeyRow['provider'] = 'deepseek';
+        }
+        \Illuminate\Support\Facades\DB::table('api_keys')->insert($adminKeyRow);
+
+        $simulateTotalOutage = false;
+        $seenAuthHeaders = [];
+        \Illuminate\Support\Facades\Http::fake([
+            'api.deepseek.com/*' => function (\Illuminate\Http\Client\Request $req) use (&$simulateTotalOutage, &$seenAuthHeaders) {
+                $authHeader = $req->header('Authorization')[0] ?? '';
+                $seenAuthHeaders[] = $authHeader;
+                $modelName = $req->data()['model'] ?? '';
+                if ($simulateTotalOutage || $modelName === 'deepseek-v4-pro') {
+                    return \Illuminate\Support\Facades\Http::response(['error' => ['message' => 'Insufficient Balance']], 402);
+                }
+                return \Illuminate\Support\Facades\Http::response([
+                    'choices' => [['message' => ['content' => 'Kalimat ilmiah hasil parafrase untuk mahasiswa Starter [[SITASI_1]]' . "\n\n" . '[[STRUKTUR_BLOK_1]]' . "\n\n" . '[[STRUKTUR_BLOK_2]]'], 'finish_reason' => 'stop']],
+                ], 200);
+            },
+            '*' => \Illuminate\Support\Facades\Http::response(['error' => ['message' => 'Unavailable']], 503),
+        ]);
+
+        // Mahasiswa ciyylarr@gmail.com memanggil tools.paraphrase per bab berisi flowchart & tabel -> harus memakai key Admin & struktur utuh
+        $chapterWithDiagram = "3.1 Prosedur Penelitian\nAlur sistem mengacu pada Abdurohim et al. (2024) dengan p < 0.05.\n\n```flowchart\nMulai -> Input Data -> Selesai\n```\n\nTabel 3.1 Jadwal Penelitian\n| Kegiatan | Bulan 1 |\n| --- | --- |\n| Observasi | v |";
+        $paraRes = $this->actingAs($starterStudent)->postJson(route('tools.paraphrase'), [
+            'text' => $chapterWithDiagram,
+            'style' => 'natural',
+            'intensity' => 'sedang',
+        ])->assertOk();
+        $this->assertContains('Bearer sk-admin-shared-pool-key-999999', $seenAuthHeaders);
+        $paraResultText = (string) $paraRes->json('result');
+        $this->assertStringContainsString('Abdurohim et al. (2024)', $paraResultText);
+        $this->assertStringContainsString("```flowchart\nMulai -> Input Data -> Selesai\n```", $paraResultText);
+        $this->assertStringContainsString("| Kegiatan | Bulan 1 |", $paraResultText);
+
+        // Jika seluruh model/key 402 (kredit habis total), pesan wajib bersih tanpa menyebut DeepSeek/Gemini/402
+        $simulateTotalOutage = true;
+        $aiMgr = app(\App\Services\AIManagerService::class);
+        $caughtMsg = '';
+        try {
+            $aiMgr->generateText('Uji credit habis total.');
+        } catch (\Exception $ex) {
+            $caughtMsg = $ex->getMessage();
+        }
+        $this->assertSame(\App\Services\AIManagerService::SYSTEM_DISRUPTION_MESSAGE, $caughtMsg);
+        $this->assertStringNotContainsStringIgnoringCase('DeepSeek', $caughtMsg);
+        $this->assertStringNotContainsStringIgnoringCase('Gemini', $caughtMsg);
+        $this->assertStringNotContainsStringIgnoringCase('402', $caughtMsg);
+
+        $appHtml = (string) $this->actingAs($starterStudent)->get(route('app.create'))->assertOk()->getContent();
+        $this->assertStringContainsString('id="sl-system-notice-modal"', $appHtml);
+        $this->assertStringContainsString('Hubungi Pengembang', $appHtml);
+        $this->assertStringContainsString('Kalimat per Kalimat', $appHtml);
+        $this->assertStringContainsString('Per bab, langsung dari proyekmu', $appHtml);
+        $this->assertStringNotContainsString('id="para-file-input"', $appHtml);
     }
 }
