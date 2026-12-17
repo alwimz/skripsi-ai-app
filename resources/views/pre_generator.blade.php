@@ -3588,6 +3588,126 @@
                 grid-template-columns: 1fr;
             }
         }
+        /* =========================================================
+           UNIFIED WORKSPACE DESIGN SYSTEM (SENADA DENGAN PARAFRASE)
+           ========================================================= */
+        .sl-tool-head {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+            margin-bottom: 14px;
+        }
+        .sl-tool-head-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+        .sl-tool-ico {
+            width: 46px;
+            height: 46px;
+            border-radius: 14px;
+            background: #dbeafe;
+            color: #1d4ed8;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .sl-tool-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+        .sl-tool-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 13px;
+            border-radius: 999px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #1e293b;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+        }
+        .sl-tool-pill svg {
+            width: 14px;
+            height: 14px;
+            color: #2563eb;
+            flex-shrink: 0;
+        }
+        /* Harmonize global cards, steppers, subtabs & buttons with Parafrase aesthetic */
+        .tab-pane .card,
+        .tab-pane .card-flush {
+            border-radius: 18px;
+            border-color: #e2e8f0;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+        }
+        .tab-pane .stepper {
+            display: inline-flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 6px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+            margin-bottom: 18px;
+        }
+        .tab-pane .step-pill {
+            border-radius: 11px;
+            border: none;
+            background: transparent;
+            padding: 9px 14px;
+            transition: all 0.16s ease;
+        }
+        .tab-pane .step-pill:hover {
+            background: #f8fafc;
+        }
+        .tab-pane .step-pill.active {
+            background: #2563eb;
+            color: #ffffff;
+            box-shadow: 0 5px 14px rgba(37, 99, 235, 0.24);
+        }
+        .tab-pane .step-pill.active .step-num-circle {
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+        }
+        .tab-pane .od-subtabs {
+            padding: 6px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+            margin-bottom: 18px;
+        }
+        .tab-pane .od-subtab-btn {
+            border-radius: 12px;
+        }
+        .tab-pane .od-subtab-btn.active {
+            background: #2563eb;
+            color: #ffffff;
+            border-color: #2563eb;
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
+        }
+        .tab-pane .btn-primary {
+            border-radius: 12px;
+        }
+        .tab-pane .form-input,
+        .tab-pane .form-select,
+        .tab-pane .form-textarea {
+            border-radius: 11px;
+        }
+        @media (max-width: 640px) {
+            .sl-tool-head { gap: 11px; }
+            .sl-tool-ico { width: 40px; height: 40px; border-radius: 12px; }
+            .sl-tool-pill { font-size: 11.5px; padding: 5px 10px; }
+        }
     </style>
     @include('partials.meta_pixel')
 </head>
@@ -4090,22 +4210,28 @@
             <section class="tab-pane" id="pane-projects">
                 <!-- VIEW A: DAFTAR PROYEK SAYA (DEFAULT SAAT KLIK MENU PROYEK SAYA) -->
                 <div id="projects-list-view">
-                    <div
-                        style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px;">
-                        <div>
-                            <div class="page-eyebrow">Manajemen Dokumen</div>
-                            <h1 class="page-title">Proyek Saya</h1>
-                            <p class="page-subtitle" style="margin-bottom: 0;">Daftar proyek Proposal (Bab 1–3) dan
-                                Skripsi Lengkap (Bab 1–5) yang sedang kamu kerjakan.</p>
+                    <div class="sl-tool-head-row">
+                        <div class="sl-tool-head" style="margin-bottom: 0;">
+                            <div class="sl-tool-ico" aria-hidden="true">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                            </div>
+                            <div>
+                                <h1 class="page-title" style="margin-bottom: 4px;">Proyek Saya</h1>
+                                <p class="page-subtitle" style="margin-bottom: 0;">Daftar proyek Proposal (Bab I–III) dan Skripsi Lengkap (Bab I–V) yang sedang kamu kerjakan.</p>
+                            </div>
                         </div>
                         <button type="button" class="btn-primary" onclick="openCreateProjectForm()">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2.2">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                                 <line x1="12" y1="5" x2="12" y2="19" />
                                 <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
                             <span>Buat Proyek Baru</span>
                         </button>
+                    </div>
+                    <div class="sl-tool-pills">
+                        <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Proposal Bab I–III &amp; Skripsi Bab I–V</span></span>
+                        <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Format A4 4-4-3-3 &amp; Sitasi Terverifikasi</span></span>
+                        <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Ekspor Word (.docx) &amp; PDF Siap Bimbingan</span></span>
                     </div>
 
                     <div class="card-flush">
@@ -4675,10 +4801,20 @@
             <!-- 3. TAB CARI JUDUL SKRIPSI (EXACT SKRIPSITA STYLE) -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-titles">
-                <div class="page-eyebrow">Eksplorasi Topik · Gratis Unlimited di Semua Paket</div>
-                <h1 class="page-title">Cari Judul Skripsi</h1>
-                <p class="page-subtitle">Isi topik dan metodologi — sistem langsung sarankan judul terbaik sesuai
-                    bidangmu dalam hitungan detik.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Cari Judul Skripsi</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Isi topik dan metodologi — sistem langsung sarankan judul spesifik sesuai jurusanmu dalam hitungan detik.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Gratis Unlimited Semua Paket</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Bebas Placeholder Generik</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>1-Klik Langsung Buat Proyek</span></span>
+                </div>
 
                 <div class="card">
                     <div class="form-group">
@@ -4739,9 +4875,20 @@
             <!-- 4. TAB PPT SIDANG (EXACT 4-STEP FLOW + DESIGNER TEMPLATES + PREVIEW) -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-ppt">
-                <h1 class="page-title">Generate PPT Sidang</h1>
-                <p class="page-subtitle">Slide sidang dari isi skripsimu. Pilih desain template, rapikan isi slide,
-                    preview presentasi seperti PowerPoint, lalu unduh <code>.pptx</code>.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Generate PPT Sidang</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Slide presentasi sidang otomatis dari isi skripsimu — pilih tema akademik, edit poin slide, lalu unduh <code>.pptx</code>.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>8–12 Slide Terstruktur</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Desain Tema Akademik Siap Edit</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Ekspor PowerPoint (.pptx) Asli</span></span>
+                </div>
 
                 <!-- 4-Step Indicator -->
                 <div class="stepper">
@@ -5261,9 +5408,20 @@
             <!-- 5. TAB SIMULASI SIDANG (PILIH SKRIPSI / UPLOAD PDF -> JAWAB 1-5 -> SKOR & SARAN) -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-defense">
-                <h1 class="page-title">Simulasi Sidang</h1>
-                <p class="page-subtitle">Latihan tanya-jawab berdasarkan isi skripsimu, lengkap dengan skor per
-                    pertanyaan dan saran jawaban.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Simulasi Sidang</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Latihan tanya-jawab penguji berdasarkan isi naskah skripsimu, lengkap dengan skor evaluasi dan contoh jawaban terbaik.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Pertanyaan Spesifik Isi Bab I–V</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Skor &amp; Evaluasi Per Jawaban</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Mode Penguji Ramah / Tegas</span></span>
+                </div>
 
                 <div class="stepper">
                     <button type="button" class="step-pill active" id="def-step-btn-1" onclick="setDefenseStep(1)">
@@ -5524,10 +5682,20 @@
             <!-- 6. TAB CARI JURNAL & DOWNLOAD PDF ASLI -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-journals">
-                <div class="page-eyebrow">Referensi Ilmiah Open-Access · Gratis Unlimited di Semua Paket</div>
-                <h1 class="page-title">Cari Jurnal &amp; Unduh PDF Asli</h1>
-                <p class="page-subtitle">Temukan jurnal penelitian relevan dari Indonesia (Sinta/Garuda) maupun
-                    Internasional (Scopus/Global) lengkap dengan tautan unduh PDF asli dan sitasi ilmiah otomatis.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Cari Jurnal &amp; Unduh PDF Asli</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Temukan referensi ilmiah Indonesia (Sinta/Garuda) dan Internasional (Scopus/Global) lengkap dengan tautan DOI &amp; PDF asli.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Gratis Unlimited Semua Paket</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>DOI Terverifikasi OpenAlex &amp; Crossref</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Sitasi APA / IEEE / Harvard Otomatis</span></span>
+                </div>
 
                 <div class="card">
                     <div class="form-row" style="margin-bottom: 0;">
@@ -5943,21 +6111,20 @@
             <!-- 7C. TAB OLAH DATA STATISTIK VALID (SETARA SPSS — SEMUA JURUSAN) -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-olahdata">
-                <div class="page-eyebrow">Statistik Valid S1 &amp; S2 · Semua Jurusan</div>
-                <div
-                    style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
-                    <h1 class="page-title" style="margin:0;">Olah Data Statistik (Setara SPSS)</h1>
-                    <span class="od-badge-valid">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2.4">
-                            <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <span>Komputasi Deterministik · Presisi SPSS</span>
-                    </span>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Olah Data Statistik (Setara SPSS)</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Hitung statistik valid untuk Ekonomi, Pendidikan, Kesehatan, Sosial, IT, hingga Eksperimen Lab lengkap dengan interpretasi Bab IV.</p>
+                    </div>
                 </div>
-                <p class="page-subtitle">Solusi olah data mandiri untuk mahasiswa yang sudah punya proposal/data maupun
-                    yang belum memiliki kuesioner atau lembar uji lab. Mendukung Ekonomi, Pendidikan, Kesehatan, Sosial,
-                    IT, hingga Teknik Sipil &amp; Eksperimen Laboratorium.</p>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Komputasi Deterministik Presisi SPSS</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Narasi Interpretasi AI Bab IV</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Generator Kuesioner &amp; Template Excel</span></span>
+                </div>
 
                 <!-- Sub-Tab Switcher: Sudah Punya Data vs Belum Punya Kuesioner/Form -->
                 <div class="od-subtabs" role="tablist">
@@ -6493,11 +6660,20 @@
             <!-- 8. TAB DOSEN AI (INTERACTIVE CHAT & BIMBINGAN 24 JAM) -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-qa">
-                <div class="page-eyebrow">Bimbingan &amp; Konsultasi 24 Jam</div>
-                <h1 class="page-title">Dosen AI</h1>
-                <p class="page-subtitle">Konsultasikan segala hal seputar skripsi dan proposal: cara menghadapi dosen
-                    pembimbing, perumusan fenomena &amp; gap riset, revisi bab naskah, olah data statistik/kualitatif,
-                    tips lolos Turnitin, hingga strategi menjawab ujian sidang.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Dosen AI</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Konsultasi bimbingan skripsi 24 jam: fenomena &amp; gap riset, revisi dosen, olah data statistik/kualitatif, hingga persiapan sidang.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Memahami Judul &amp; Bab Proyek Aktifmu</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Bimbingan Akademik 24 Jam</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Dukung Lampiran Foto Revisi / Soal</span></span>
+                </div>
 
                 <div class="card dosen-ai-card">
                     <!-- Header Chat Status -->
@@ -6610,9 +6786,15 @@
             <!-- 10. TAB AKUN SAYA & STATUS LANGGANAN -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-account">
-                <div class="page-eyebrow">Profil Mahasiswa &amp; Langganan</div>
-                <h1 class="page-title">Akun Saya</h1>
-                <p class="page-subtitle">Informasi profil mahasiswa, status akses Workspace AI, dan paket aktif.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Akun Saya</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Informasi profil mahasiswa, status akses Workspace AI, dan ringkasan paket aktif.</p>
+                    </div>
+                </div>
 
                 <div class="card" style="margin-bottom: 18px;">
                     <div
@@ -6719,10 +6901,20 @@
                 @php
                     $bs = $billingSummary ?? [];
                 @endphp
-                <div class="page-eyebrow">Tanpa Sistem Kredit · Bayar Pakai Kuota atau Unlimited</div>
-                <h1 class="page-title">Paket</h1>
-                <p class="page-subtitle">Cek status akun Anda atau pilih paket mulai Rp15.000 dengan aktivasi langsung
-                    bersama Admin.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Paket</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Cek status kuota aktifmu atau pilih paket mulai Rp15.000 tanpa sistem kredit yang rumit.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Tanpa Sistem Kredit Rumit</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Aktivasi Cepat &amp; Transparan</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Buka Penuh Bab I–V &amp; Ekspor Word/PDF</span></span>
+                </div>
 
                 <!-- Kartu Status Tier & Sisa Kuota/Fitur -->
                 @include('partials.billing_status_card', ['bs' => $bs, 'inWorkspace' => true])
@@ -6785,11 +6977,20 @@
                     $refHistory = $refStats['history'] ?? collect();
                     $refWithdrawals = $refStats['withdrawals'] ?? collect();
                 @endphp
-                <div class="page-eyebrow">Program Komunitas Mahasiswa</div>
-                <h1 class="page-title">Ajak Teman (Referral 10%)</h1>
-                <p class="page-subtitle">Setiap teman yang mendaftar lewat link Anda lalu membeli paket berbayar, Anda
-                    langsung mendapat komisi 10% yang bisa dicairkan atau ditukar menjadi paket.
-                </p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Ajak Teman (Referral 10%)</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Bagikan link referralmu — dapatkan komisi 10% dari setiap transaksi teman yang bisa dicairkan atau ditukar paket.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Komisi 10% Setiap Transaksi</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></svg><span>Bonus +1 Kuota Fitur AI</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Cairkan ke e-Wallet / Bank</span></span>
+                </div>
 
                 <!-- Statistik Live Referral -->
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap:12px; margin-bottom:18px;">
@@ -6993,10 +7194,15 @@
             <!-- 12. TAB SARAN & LAPORAN KE WHATSAPP PENGEMBANG -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-feedback">
-                <div class="page-eyebrow">Dukungan Pengguna Langsung · Pengembang SkripsiLab AI</div>
-                <h1 class="page-title">Saran &amp; Laporan Kendala</h1>
-                <p class="page-subtitle">Sampaikan saran fitur baru, kritik format penulisan kampusmu, atau laporkan
-                    kendala teknis langsung ke WhatsApp developer (Muh Alwi Syahrir).</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Saran &amp; Laporan Kendala</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Sampaikan saran fitur baru, penyesuaian format kampusmu, atau laporkan kendala teknis langsung ke developer.</p>
+                    </div>
+                </div>
 
                 <div class="card" style="max-width: 720px; margin-bottom: 24px;">
                     <div
@@ -7086,10 +7292,19 @@
             <!-- 13. TAB PANDUAN LENGKAP IN-APP WORKSPACE                  -->
             <!-- ========================================================= -->
             <section class="tab-pane" id="pane-panduan">
-                <div class="page-eyebrow">Pusat Bantuan Internal · {{ count($guides ?? []) }} Modul SkripsiLab AI</div>
-                <h1 class="page-title">Panduan Lengkap Workspace</h1>
-                <p class="page-subtitle">Pelajari langkah cepat menyusun judul, mencari jurnal ber-DOI, menulis Bab I–V,
-                    membuat PPT sidang, hingga olah data statistik langsung dari dalam Workspace.</p>
+                <div class="sl-tool-head">
+                    <div class="sl-tool-ico" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    </div>
+                    <div>
+                        <h1 class="page-title" style="margin-bottom: 4px;">Panduan Lengkap Workspace</h1>
+                        <p class="page-subtitle" style="margin-bottom: 0;">Pelajari langkah cepat menyusun judul, mencari jurnal ber-DOI, menulis Bab I–V, PPT sidang, hingga olah data statistik.</p>
+                    </div>
+                </div>
+                <div class="sl-tool-pills">
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>{{ count($guides ?? []) }} Modul Praktis</span></span>
+                    <span class="sl-tool-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Alur Terstruktur Judul hingga Sidang</span></span>
+                </div>
 
                 @php
                     $guideList = $guides ?? [];
