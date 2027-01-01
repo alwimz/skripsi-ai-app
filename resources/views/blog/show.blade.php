@@ -33,7 +33,7 @@
                 'headline' => $article['title'],
                 'description' => $article['meta_description'],
                 'datePublished' => $article['published_at'],
-                'dateModified' => $article['published_at'],
+                'dateModified' => $article['updated_at'] ?? $article['published_at'],
                 'inLanguage' => 'id-ID',
                 'mainEntityOfPage' => url('/blog/' . $article['slug']),
                 'author' => [
@@ -113,6 +113,29 @@
         .art-sec p { font-size: 15px; color: #334155; margin-bottom: 12px; }
         .art-sec ul { margin: 8px 0 12px 20px; display: flex; flex-direction: column; gap: 8px; }
         .art-sec li { font-size: 14.5px; color: #334155; }
+        .toc-box { margin: -8px 0 26px; padding: 16px 18px; border-radius: 14px; background: #f8fafc; border: 1px solid #e2e8f0; }
+        .toc-title { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; margin-bottom: 8px; }
+        .toc-list { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; margin: 0; padding: 0; }
+        .toc-list a { display: inline-block; padding: 5px 11px; border-radius: 999px; background: #fff; border: 1px solid #cbd5e1; font-size: 12.5px; font-weight: 600; color: #1e293b; transition: all 0.15s ease; }
+        .toc-list a:hover { border-color: #2563eb; color: #2563eb; background: #eff6ff; }
+        .tpl-stack { display: flex; flex-direction: column; gap: 14px; margin: 14px 0 18px; }
+        .tpl-card { border-radius: 14px; border: 1px solid #bbf7d0; background: #f0fdf4; overflow: hidden; }
+        .tpl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: #dcfce7; border-bottom: 1px solid #bbf7d0; }
+        .tpl-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+        .tpl-label { font-size: 13.5px; font-weight: 800; color: #14532d; line-height: 1.3; }
+        .tpl-when { font-size: 11.5px; font-weight: 600; color: #166534; }
+        .copy-btn { appearance: none; border: 1px solid #16a34a; background: #fff; color: #15803d; border-radius: 8px; padding: 5px 11px; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease; white-space: nowrap; }
+        .copy-btn:hover { background: #16a34a; color: #fff; }
+        .copy-btn.copied { background: #15803d; border-color: #15803d; color: #fff; }
+        .tpl-body { margin: 0; padding: 14px 16px; font-size: 14px; line-height: 1.68; color: #0f172a; white-space: pre-line; background: #fff; border-left: 4px solid #22c55e; }
+        .tpl-tip { padding: 8px 14px; font-size: 12.5px; color: #166534; background: #f0fdf4; border-top: 1px dashed #bbf7d0; }
+        .cmp-wrap { overflow-x: auto; margin: 12px 0 16px; border: 1px solid #e2e8f0; border-radius: 12px; }
+        .cmp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 520px; }
+        .cmp-table th { text-align: left; padding: 10px 12px; background: #f1f5f9; color: #0f172a; font-weight: 700; border-bottom: 1px solid #e2e8f0; }
+        .cmp-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid #f1f5f9; color: #334155; }
+        .cmp-table tr:last-child td { border-bottom: none; }
+        .cmp-bad { background: #fef2f2; color: #991b1b; }
+        .cmp-good { background: #f0fdf4; color: #14532d; }
         .cta-box { margin-top: 28px; padding: 22px; border-radius: 14px; background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%); border: 1px solid #bfdbfe; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
         .cta-box strong { display: block; font-size: 15.5px; color: #0f172a; margin-bottom: 3px; }
         .cta-box p { font-size: 13.5px; color: #475569; margin: 0; }
@@ -164,16 +187,30 @@
 
             <div class="meta-row">
                 <span class="badge">{{ $article['category'] }}</span>
-                <span class="meta-date">{{ $article['published_label'] }} &bull; {{ $article['reading_time'] }}</span>
+                <span class="meta-date">{{ $article['updated_label'] ?? $article['published_label'] }} &bull; {{ $article['reading_time'] }}</span>
             </div>
 
             <h1>{{ $article['title'] }}</h1>
             <p class="lead">{{ $article['excerpt'] }}</p>
 
-            @foreach($article['sections'] as $sec)
-                <section class="art-sec">
+            @if(count($article['sections']) >= 4)
+                <nav class="toc-box" aria-label="Daftar Isi">
+                    <div class="toc-title">Lompat Cepat ke Bagian</div>
+                    <ul class="toc-list">
+                        @foreach($article['sections'] as $idx => $sec)
+                            <li><a href="#sec-{{ $idx + 1 }}">{{ $sec['short_label'] ?? $sec['heading'] }}</a></li>
+                        @endforeach
+                        @if(!empty($article['faqs']))
+                            <li><a href="#sec-faq">FAQ</a></li>
+                        @endif
+                    </ul>
+                </nav>
+            @endif
+
+            @foreach($article['sections'] as $idx => $sec)
+                <section class="art-sec" id="sec-{{ $idx + 1 }}">
                     <h2>{{ $sec['heading'] }}</h2>
-                    @foreach($sec['paragraphs'] as $p)
+                    @foreach($sec['paragraphs'] ?? [] as $p)
                         <p>{{ $p }}</p>
                     @endforeach
                     @if(!empty($sec['bullets']))
@@ -183,11 +220,56 @@
                             @endforeach
                         </ul>
                     @endif
+                    @if(!empty($sec['table']) && !empty($sec['table']['rows']))
+                        <div class="cmp-wrap">
+                            <table class="cmp-table">
+                                <thead>
+                                    <tr>
+                                        @foreach($sec['table']['headers'] as $th)
+                                            <th>{{ $th }}</th>
+                                        @endforeach
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($sec['table']['rows'] as $row)
+                                        <tr>
+                                            @foreach($row as $cIdx => $cell)
+                                                <td class="{{ $cIdx === 1 ? 'cmp-bad' : ($cIdx === 2 ? 'cmp-good' : '') }}">{{ $cell }}</td>
+                                            @endforeach
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                    @if(!empty($sec['templates']))
+                        <div class="tpl-stack">
+                            @foreach($sec['templates'] as $tIdx => $tpl)
+                                <div class="tpl-card">
+                                    <div class="tpl-head">
+                                        <div class="tpl-meta">
+                                            <span class="tpl-label">{{ $tpl['label'] }}</span>
+                                            @if(!empty($tpl['when']))
+                                                <span class="tpl-when">{{ $tpl['when'] }}</span>
+                                            @endif
+                                        </div>
+                                        <button type="button" class="copy-btn" data-copy-target="tpl-{{ $idx }}-{{ $tIdx }}" aria-label="Salin {{ $tpl['label'] }}">
+                                            Salin Chat
+                                        </button>
+                                    </div>
+                                    <div class="tpl-body" id="tpl-{{ $idx }}-{{ $tIdx }}">{{ $tpl['message'] }}</div>
+                                    @if(!empty($tpl['tip']))
+                                        <div class="tpl-tip">💡 {{ $tpl['tip'] }}</div>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </section>
             @endforeach
 
             @if(!empty($article['faqs']))
-                <section class="art-sec" style="margin-top:26px; padding-top:20px; border-top:1px solid #f1f5f9;">
+                <section class="art-sec" id="sec-faq" style="margin-top:26px; padding-top:20px; border-top:1px solid #f1f5f9;">
                     <h2>Pertanyaan Umum (FAQ)</h2>
                     <div style="display:flex; flex-direction:column; gap:12px; margin-top:12px;">
                         @foreach($article['faqs'] as $fq)
@@ -240,5 +322,45 @@
     </main>
 
     @include('partials.public_footer')
+    <script>
+        (function () {
+            document.querySelectorAll('.copy-btn').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var targetId = btn.getAttribute('data-copy-target');
+                    var el = targetId ? document.getElementById(targetId) : null;
+                    if (!el) return;
+                    var text = el.innerText.trim();
+                    var markCopied = function () {
+                        var orig = btn.getAttribute('data-orig') || btn.textContent;
+                        btn.setAttribute('data-orig', orig);
+                        btn.classList.add('copied');
+                        btn.textContent = '✓ Tersalin';
+                        setTimeout(function () {
+                            btn.classList.remove('copied');
+                            btn.textContent = orig;
+                        }, 1800);
+                    };
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.writeText(text).then(markCopied).catch(function () {
+                            fallbackCopy(text, markCopied);
+                        });
+                    } else {
+                        fallbackCopy(text, markCopied);
+                    }
+                });
+            });
+            function fallbackCopy(text, cb) {
+                var ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                try { document.execCommand('copy'); } catch (e) {}
+                document.body.removeChild(ta);
+                cb();
+            }
+        })();
+    </script>
 </body>
 </html>

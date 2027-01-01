@@ -557,36 +557,180 @@ class BlogController extends Controller
             [
                 'slug' => 'contoh-chat-wa-dosen-pembimbing-skripsi-sopan-bimbingan-dan-revisi',
                 'category' => 'Persiapan Sidang',
-                'reading_time' => '5 Menit Baca',
+                'reading_time' => '8 Menit Baca',
                 'published_at' => '2026-11-26',
+                'updated_at' => '2027-01-01',
                 'published_label' => '26 November 2026',
-                'title' => '8 Contoh Chat WhatsApp Dosen Pembimbing Skripsi yang Sopan (Pengajuan Judul, Bimbingan & Follow-Up)',
-                'meta_title' => '8 Contoh Chat WA Dosen Pembimbing Skripsi yang Sopan & Profesional | SkripsiLab AI',
-                'meta_description' => 'Template pesan WhatsApp sopan untuk menghubungi dosen pembimbing skripsi: perkenalan awal, pengajuan judul, pengiriman draf revisi, hingga follow-up ketika belum dibalas.',
-                'keywords' => 'contoh chat dosen pembimbing skripsi, cara wa dosen pembimbing yang sopan, etika menghubungi dosen skripsi, cara follow up dosen belum balas chat',
-                'excerpt' => 'Bingung menyusun kalimat WhatsApp agar sopan, jelas, dan tidak dianggap mendesak dosen pembimbing? Gunakan struktur dan contoh pesan siap pakai berikut.',
+                'updated_label' => 'Diperbarui 1 Januari 2027',
+                'title' => '12 Contoh Chat WA Dosen yang Sopan & Profesional (Bimbingan Skripsi, Revisi, Penguji & Magang)',
+                'meta_title' => '12 Contoh Chat WA Dosen Sopan Siap Salin (Skripsi, Penguji & Laporan Magang) | SkripsiLab AI',
+                'meta_description' => '12 template chat WhatsApp dosen siap copy-paste yang sopan & profesional: perkenalan awal, pengajuan judul, bimbingan skripsi, revisi dosen penguji, hingga follow up revisi laporan magang.',
+                'keywords' => 'chat bimbingan skripsi ke dosen, cara chat dosen minta bimbingan, buatkan pesan wa untuk dosen mengenai follow up revisi laporan magang, cara chat dosen penguji untuk revisi skripsi, contoh chat wa dosen pembimbing skripsi, chat profesional dosen, cara follow up dosen belum balas chat',
+                'excerpt' => 'Kumpulan 12 template pesan WhatsApp siap salin (klik tombol Salin Chat) untuk menghubungi dosen pembimbing, dosen penguji, hingga pembimbing magang secara sopan, ringkas, dan tidak terkesan mendesak.',
                 'sections' => [
                     [
+                        'short_label' => '5 Etika Dasar',
                         'heading' => '1. Lima Etika Dasar Menghubungi Dosen via WhatsApp',
                         'paragraphs' => [
-                            'Komunikasi yang baik sering kali memperlancar proses bimbingan jauh lebih efektif daripada yang dibayangkan mahasiswa. Pastikan lima hal sederhana ini selalu dipatuhi:',
+                            'Cara menyampaikan pesan yang rapi sangat menentukan seberapa cepat dosen merespons bimbingan. Pastikan lima aturan dasar ini selalu dipatuhi sebelum menekan tombol kirim:',
                         ],
                         'bullets' => [
-                            'Perhatikan Waktu Kerja: Kirim pesan pada hari kerja (Senin–Jumat) pukul 08.00–16.00 waktu setempat, hindari akhir pekan atau malam hari.',
-                            'Struktur 4 Bagian: Salam + Permohonan Maaf Mengganggu Waktu + Identitas Lengkap (Nama, NIM, Prodi) + Tujuan Spesifik & Penutup Terima Kasih.',
-                            'Beri Nama File yang Rapi: Gunakan format "Skripsi_Bab1-3_NamaMahasiswa_NIM_Revisi2.pdf" (jangan pernah mengirim file bernama " Revisi fix banget final(2).docx").',
+                            'Perhatikan Waktu Kerja: Kirim pesan pada hari kerja (Senin–Jumat) pukul 08.00–16.00 waktu setempat. Hindari chat di malam hari, subuh, akhir pekan, atau tanggal merah kecuali dosen sendiri yang meminta.',
+                            'Gunakan Struktur 4 Bagian: Salam pembuka → permohonan maaf mengganggu waktu → identitas lengkap (Nama, NIM, Prodi/Angkatan) → tujuan spesifik + ucapan terima kasih.',
+                            'Beri Nama File yang Rapi & Profesional: Gunakan pola "Skripsi_Bab1-3_NamaLengkap_NIM_Revisi2.pdf". Hindari nama file seperti "Revisi fix banget final(2).docx" agar dosen mudah menemukan arsip.',
+                            'Jangan Menyingkat Kata atau Spam Chat: Tulis "Assalamu\'alaikum" / "Selamat pagi", "Saya", "Terima kasih", dan "Bapak/Ibu" secara utuh (hindari "p", "sy", "dgn", "mksh"). Kirim dalam 1 pesan utuh, bukan terpotong-potong.',
+                            'Beri Jeda Sebelum Follow-Up: Jika pesan belum dibalas, tunggu minimal 3–5 hari kerja sebelum mengirim pengingat sopan tanpa nada menyalahkan atau mendesak.',
                         ],
                     ],
                     [
-                        'heading' => '2. Template Chat Pengajuan Bimbingan & Pengiriman Revisi',
+                        'short_label' => 'Salah vs Benar',
+                        'heading' => '2. Perbandingan Chat Profesional: Kurang Tepat vs Sopan',
                         'paragraphs' => [
-                            'Contoh Pengiriman Revisi: "Selamat pagi Bapak/Ibu [Nama & Gelar], mohon maaf mengganggu waktunya. Saya [Nama Lengkap], NIM [NIM], mahasiswa bimbingan skripsi Bapak/Ibu dari Program Studi [Prodi]. Izin menyampaikan bahwa saya telah memperbaiki naskah Bab I–III sesuai catatan arahan Bapak/Ibu pada bimbingan tanggal [Tanggal], khususnya terkait perapian kerangka pemikiran dan penambahan referensi jurnal terbaru. Berkas revisi izin saya lampirkan berikut. Mohon arahan Bapak/Ibu selanjutnya apabila terdapat bagian yang masih perlu disempurnakan. Terima kasih banyak Bapak/Ibu."',
-                            'Contoh Follow-Up Sopan (Setelah 4–5 Hari Kerja Belum Dibalas): "Selamat pagi Bapak/Ibu [Nama], mohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama] (NIM [NIM]), izin menindaklanjuti draf revisi Bab III yang saya kirimkan pada hari Senin lalu. Apabila minggu ini Bapak/Ibu memiliki keluangan waktu untuk jadwal bimbingan tatap muka di kampus, saya siap menyesuaikan dengan jadwal Bapak/Ibu. Terima kasih banyak atas waktunya, Bapak/Ibu."',
+                            'Sebelum menyalin template, lihat perbedaan singkat mengapa beberapa pesan mahasiswa sering terlewat atau dianggap kurang sopan:',
+                        ],
+                        'table' => [
+                            'headers' => ['Aspek', 'Kurang Tepat (Hindari)', 'Sopan & Profesional (Gunakan)'],
+                            'rows' => [
+                                ['Pembukaan', '"P, pak ini revisi sy. Kapan bisa bimbingan?"', '"Selamat pagi Bapak [Nama], mohon maaf mengganggu waktunya. Saya [Nama], NIM [NIM]..."'],
+                                ['Tujuan', '"Bu, mau konsul skripsi saya ya."', '"Izin menanyakan kesediaan waktu Ibu untuk bimbingan Bab I–III pada minggu ini."'],
+                                ['Nama File', '"BAB 2 BARU FIX (1).docx"', '"Skripsi_Bab2_RakaPratama_2101045_Rev1.pdf"'],
+                                ['Follow-Up', '"Pak kok belum dibaca ya file saya?"', '"Izin menindaklanjuti draf revisi yang saya kirimkan hari [Hari] lalu apabila Bapak berkenan."'],
+                            ],
+                        ],
+                    ],
+                    [
+                        'short_label' => 'Awal & Bimbingan',
+                        'heading' => '3. Template Chat Perkenalan, Pengajuan Judul & Minta Bimbingan Skripsi',
+                        'paragraphs' => [
+                            'Gunakan tiga template berikut saat pertama kali menghubungi dosen pembimbing, mengajukan alternatif judul, atau mengatur jadwal bimbingan rutin:',
+                        ],
+                        'templates' => [
+                            [
+                                'label' => 'Template 1 — Perkenalan Awal Mahasiswa Bimbingan Baru',
+                                'when' => 'Dipakai setelah SK/penetapan dosen pembimbing keluar',
+                                'message' => "Assalamu'alaikum warahmatullahi wabarakatuh / Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktu Bapak/Ibu. Saya [Nama Lengkap], NIM [NIM], mahasiswa Program Studi [Prodi] angkatan [Tahun]. Berdasarkan surat penetapan dosen pembimbing tanggal [Tanggal], saya mendapatkan arahan untuk dibimbing oleh Bapak/Ibu.\n\nIzin memperkenalkan diri dan mohon arahan terkait jadwal serta mekanisme bimbingan yang Bapak/Ibu terapkan (tatap muka atau daring). Terima kasih banyak atas waktu dan bimbingan Bapak/Ibu.\n\nWassalamu'alaikum / Hormat saya,\n[Nama Lengkap] — [NIM]",
+                                'tip' => 'Lampirkan foto/PDF surat penetapan pembimbing bila baru pertama kali berkirim pesan.',
+                            ],
+                            [
+                                'label' => 'Template 2 — Pengajuan Judul Skripsi (2–3 Opsi)',
+                                'when' => 'Dipakai saat mengusulkan topik penelitian awal',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama Lengkap], NIM [NIM], mahasiswa bimbingan skripsi dari Prodi [Prodi].\n\nIzin mengajukan 3 opsi rencana judul skripsi untuk Bapak/Ibu tinjau:\n1. [Opsi Judul 1 — Metode & Objek]\n2. [Opsi Judul 2 — Metode & Objek]\n3. [Opsi Judul 3 — Metode & Objek]\n\nRingkasan latar belakang dan daftar jurnal rujukan utama sudah saya satukan pada berkas PDF terlampir. Mohon arahan Bapak/Ibu terkait opsi judul yang paling layak untuk saya lanjutkan ke penyusunan Bab I. Terima kasih banyak atas waktunya, Bapak/Ibu.",
+                                'tip' => 'Siapkan minimal 3–5 jurnal ber-DOI terbaru agar pengajuan judul lebih cepat disetujui.',
+                            ],
+                            [
+                                'label' => 'Template 3 — Minta Jadwal Bimbingan Skripsi',
+                                'when' => 'Dipakai saat ingin bimbingan offline di kampus maupun online via Zoom/Meet',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktu Bapak/Ibu. Saya [Nama Lengkap] (NIM [NIM]), mahasiswa bimbingan dari Prodi [Prodi].\n\nIzin memohon waktu bimbingan skripsi untuk membahas [sebutkan bagian, mis. perbaikan rumusan masalah Bab I dan metode penelitian Bab III]. Apabila Bapak/Ibu memiliki keluangan waktu minggu ini, saya siap menyesuaikan jadwal tatap muka di kampus maupun secara daring.\n\nTerima kasih banyak atas perhatian dan arahan Bapak/Ibu.",
+                                'tip' => 'Selalu sebutkan bagian/bab spesifik yang ingin dibahas supaya dosen bisa menyiapkan masukan.',
+                            ],
+                        ],
+                    ],
+                    [
+                        'short_label' => 'Revisi & Magang',
+                        'heading' => '4. Template Pengiriman Revisi & Follow-Up (Skripsi & Laporan Magang)',
+                        'paragraphs' => [
+                            'Bagian ini paling sering dicari mahasiswa saat mengirimkan perbaikan draf atau perlu mengingatkan dosen secara sopan tanpa terkesan menuntut:',
+                        ],
+                        'templates' => [
+                            [
+                                'label' => 'Template 4 — Pengiriman Draf Revisi Skripsi',
+                                'when' => 'Dipakai setelah selesai memperbaiki catatan bimbingan sebelumnya',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktu Bapak/Ibu. Saya [Nama Lengkap], NIM [NIM], mahasiswa bimbingan skripsi dari Prodi [Prodi].\n\nIzin menyampaikan bahwa saya telah menyelesaikan perbaikan naskah [Bab I–III / Bab I–V] sesuai catatan arahan Bapak/Ibu pada bimbingan tanggal [Tanggal], yaitu:\n- [Poin revisi 1, mis. perapian kerangka pemikiran]\n- [Poin revisi 2, mis. penambahan 5 jurnal referensi terbaru]\n- [Poin revisi 3, mis. perbaikan tabel uji statistik Bab IV]\n\nBerkas revisi sudah saya lampirkan dengan format PDF beserta penanda bagian yang diubah. Mohon arahan Bapak/Ibu selanjutnya apabila masih ada bagian yang perlu disempurnakan. Terima kasih banyak, Bapak/Ibu.",
+                                'tip' => 'Tambahkan highlight warna kuning pada kalimat yang baru direvisi agar dosen lebih cepat memeriksa.',
+                            ],
+                            [
+                                'label' => 'Template 5 — Follow-Up Chat Bimbingan Skripsi yang Belum Dibalas',
+                                'when' => 'Kirim setelah jeda 4–5 hari kerja tanpa balasan',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama Lengkap] (NIM [NIM]), izin menindaklanjuti draf revisi [Bab III] yang saya kirimkan pada hari [Hari, Tanggal] lalu.\n\nSaya memahami kesibukan Bapak/Ibu, apabila dalam minggu ini Bapak/Ibu memiliki keluangan waktu untuk memeriksa atau menjadwalkan bimbingan lanjutan, saya siap menyesuaikan dengan jadwal Bapak/Ibu. Terima kasih banyak atas waktu dan bimbingannya, Bapak/Ibu.",
+                                'tip' => 'Cukup balas (reply) pesan pengiriman berkas sebelumnya agar dosen langsung melihat konteks file.',
+                            ],
+                            [
+                                'label' => 'Template 6 — Follow-Up Revisi Laporan Magang / PKL',
+                                'when' => 'Khusus menghubungi dosen pembimbing lapangan/akademik untuk laporan magang',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama Lengkap], NIM [NIM], mahasiswa Prodi [Prodi] yang melaksanakan magang di [Nama Instansi/Perusahaan].\n\nIzin menindaklanjuti draf revisi laporan magang yang saya kirimkan pada tanggal [Tanggal] lalu. Seluruh masukan sebelumnya terkait [sebutkan singkat, mis. uraian jobdesk mingguan dan lampiran dokumentasi kegiatan] telah saya perbaiki pada berkas tersebut.\n\nApabila Bapak/Ibu berkenan dan memiliki waktu luang, mohon arahan apakah draf tersebut sudah sesuai atau masih ada bagian yang perlu saya lengkapi sebelum batas pengumpulan tanggal [Tanggal Deadline]. Terima kasih banyak atas waktu dan bantuannya, Bapak/Ibu.",
+                                'tip' => 'Sebutkan nama instansi magang dan deadline pengumpulan secara sopan agar dosen bisa memprioritaskan pengecekan.',
+                            ],
+                        ],
+                    ],
+                    [
+                        'short_label' => 'Dosen Penguji',
+                        'heading' => '5. Template Chat Dosen Penguji untuk Revisi Skripsi (Sempro & Sidang)',
+                        'paragraphs' => [
+                            'Menghubungi dosen penguji membutuhkan kejelasan extra karena mereka membimbing banyak mahasiswa sekaligus. Sebutkan tanggal sempro/sidang dan poin revisi utama:',
+                        ],
+                        'templates' => [
+                            [
+                                'label' => 'Template 7 — Chat Dosen Penguji untuk Konsultasi / Pengiriman Revisi Skripsi',
+                                'when' => 'Dipakai setelah seminar proposal (sempro) atau sidang akhir',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktu Bapak/Ibu. Saya [Nama Lengkap], NIM [NIM], mahasiswa Prodi [Prodi] yang telah melaksanakan [Seminar Proposal / Sidang Skripsi] pada tanggal [Tanggal] dengan Bapak/Ibu sebagai Dosen Penguji [I/II].\n\nIzin menyampaikan bahwa saya telah memperbaiki naskah skripsi berjudul \"[Judul Skripsi]\" sesuai catatan dan masukan Bapak/Ibu saat ujian, khususnya pada:\n- [Poin revisi penguji 1]\n- [Poin revisi penguji 2]\n\nBerkas revisi serta lembar catatan perbaikan saya lampirkan berikut. Mohon arahan Bapak/Ibu apabila masih ada bagian yang perlu dilengkapi. Terima kasih banyak atas waktu dan masukannya, Bapak/Ibu.",
+                                'tip' => 'Pastikan nama judul, tanggal ujian, dan nomor penguji (Penguji I / II) ditulis akurat.',
+                            ],
+                            [
+                                'label' => 'Template 8 — Follow-Up & Minta Tanda Tangan ACC Revisi Dosen Penguji',
+                                'when' => 'Dipakai setelah revisi penguji disetujui atau belum sempat dibalas 4 hari kerja',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama Lengkap] (NIM [NIM]), izin menindaklanjuti lembar revisi [Sempro / Sidang Skripsi] yang telah saya kirimkan pada tanggal [Tanggal].\n\nApabila revisi tersebut sudah Bapak/Ibu setujui, izin menanyakan waktu yang tepat bagi saya untuk menemui Bapak/Ibu guna memohon tanda tangan lembar pengesahan/perbaikan sebagai syarat administrasi [prodi/yudisium]. Saya siap menyesuaikan waktu Bapak/Ibu. Terima kasih banyak atas perhatian Bapak/Ibu.",
+                                'tip' => 'Bawa map rapi berisi lembar revisi asli, bolpoin, dan draf yang sudah disetujui saat bertemu di kampus.',
+                            ],
+                        ],
+                    ],
+                    [
+                        'short_label' => 'Situasi Khusus',
+                        'heading' => '6. Template Situasi Khusus (Reschedule, Minta ACC, Sidang & Ucapan Terima Kasih)',
+                        'paragraphs' => [
+                            'Simpan empat template ini untuk momen penting lain sepanjang masa bimbingan hingga kelulusan:',
+                        ],
+                        'templates' => [
+                            [
+                                'label' => 'Template 9 — Izin Mengundur / Reschedule Jadwal Bimbingan',
+                                'when' => 'Kirim minimal 2–3 jam (ideal H-1) sebelum jadwal yang disepakati',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktu Bapak/Ibu dan mohon maaf sebesar-besarnya atas ketidaknyamanannya. Saya [Nama Lengkap] (NIM [NIM]), izin mengabari bahwa hari ini saya belum dapat hadir bimbingan pukul [Jam] dikarenakan [alasan singkat & jujur, mis. kondisi kesehatan kurang baik / kendala transportasi].\n\nApabila Bapak/Ibu berkenan, izin menjadwalkan ulang bimbingan pada hari [Hari Alternatif] atau sesuai waktu luang Bapak/Ibu. Terima kasih banyak atas pengertian dan kemakluman Bapak/Ibu.",
+                                'tip' => 'Jangan pernah membatalkan mendadak setelah jam janjian lewat tanpa kabar.',
+                            ],
+                            [
+                                'label' => 'Template 10 — Minta Persetujuan (ACC) Daftar Sempro / Sidang',
+                                'when' => 'Dipakai saat seluruh bab sudah direvisi dan siap didaftarkan',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktunya. Saya [Nama Lengkap], NIM [NIM], mahasiswa bimbingan skripsi Bapak/Ibu. Alhamdulillah seluruh catatan revisi dari Bab [I–III / I–V] sudah selesai saya perbaiki sesuai arahan terakhir tanggal [Tanggal].\n\nIzin memohon arahan serta persetujuan (ACC) Bapak/Ibu apabila naskah saya sudah layak untuk didaftarkan pada periode [Seminar Proposal / Sidang Skripsi] bulan [Bulan]. Berkas lengkap izin saya lampirkan. Terima kasih banyak atas bimbingan Bapak/Ibu selama ini.",
+                                'tip' => 'Pastikan hasil cek plagiarisme/Turnitin dan lampiran administrasi sudah siap sebelum meminta ACC.',
+                            ],
+                            [
+                                'label' => 'Template 11 — Mengonfirmasi Jadwal Seminar / Sidang ke Dosen',
+                                'when' => 'Kirim H-2 atau H-1 sebelum pelaksanaan ujian sebagai pengingat sopan',
+                                'message' => "Selamat pagi Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu kesibukan Bapak/Ibu. Saya [Nama Lengkap] (NIM [NIM]), izin mengirimkan pengingat jadwal [Seminar Proposal / Sidang Skripsi] saya yang akan dilaksanakan pada:\n- Hari/Tanggal: [Hari, Tanggal]\n- Pukul: [Jam]\n- Tempat / Link: [Ruangan / Link Zoom]\n\nBerkas final presentasi dan naskah skripsi juga saya lampirkan kembali agar memudahkan Bapak/Ibu. Mohon doa dan arahan Bapak/Ibu agar pelaksanaan ujian berjalan lancar. Terima kasih banyak, Bapak/Ibu.",
+                                'tip' => 'Sangat membantu dosen agar tidak terlewat jadwal ujian di tengah agenda mengajar.',
+                            ],
+                            [
+                                'label' => 'Template 12 — Ucapan Terima Kasih Setelah Sidang Selesai',
+                                'when' => 'Kirim di hari yang sama atau H+1 setelah sidang/revisi tuntas',
+                                'message' => "Selamat sore Bapak/Ibu [Nama & Gelar],\n\nMohon maaf mengganggu waktu istirahat Bapak/Ibu. Saya [Nama Lengkap] (NIM [NIM]) ingin menyampaikan ucapan terima kasih yang sebesar-besarnya atas seluruh ilmu, kesabaran, dan arahan yang Bapak/Ibu berikan sejak awal penyusunan hingga terselesaikannya sidang skripsi saya.\n\nSaya mohon maaf apabila selama proses bimbingan terdapat tutur kata atau sikap saya yang kurang berkenan. Semoga Bapak/Ibu senantiasa diberikan kesehatan dan kelancaran dalam setiap aktivitas. Terima kasih banyak, Bapak/Ibu.",
+                                'tip' => 'Menjaga silaturahmi baik dengan dosen sangat berguna bila kelak butuh surat rekomendasi kerja atau beasiswa.',
+                            ],
                         ],
                     ],
                 ],
-                'cta_title' => 'Ada Coretan Revisi Dosen yang Bingung Cara Memperbaikinya?',
-                'cta_desc' => 'Foto catatan revisi dosenmu dan konsultasikan langsung ke fitur Dosen AI 24 Jam di Workspace SkripsiLab AI.',
+                'faqs' => [
+                    [
+                        'q' => 'Kapan waktu terbaik untuk mengirim chat WhatsApp ke dosen?',
+                        'a' => 'Waktu terbaik adalah hari kerja Senin–Jumat pukul 08.00–16.00 waktu setempat (idealnya pukul 08.30–10.30 pagi sebelum jadwal kelas padat). Hindari mengirim pesan di atas pukul 18.00, hari Sabtu/Minggu, atau hari libur nasional.',
+                    ],
+                    [
+                        'q' => 'Berapa hari harus menunggu sebelum follow-up chat dosen yang belum dibalas?',
+                        'a' => 'Tunggu minimal 3 sampai 5 hari kerja sejak pesan pertama dikirim. Saat melakukan follow-up, cukup balas (reply) pesan sebelumnya dengan kalimat sopan dan tanpa nada mendesak.',
+                    ],
+                    [
+                        'q' => 'Bagaimana cara follow-up revisi laporan magang agar cepat dicek dosen?',
+                        'a' => 'Tuliskan identitas lengkap (Nama, NIM, Prodi), sebutkan nama instansi tempat magang, tanggal pengiriman draf revisi sebelumnya, ringkasan poin yang sudah diperbaiki, serta tanggal deadline pengumpulan laporan secara sopan.',
+                    ],
+                    [
+                        'q' => 'Apa bedanya chat ke dosen pembimbing dan dosen penguji?',
+                        'a' => 'Saat menghubungi dosen penguji, kamu wajib menyebutkan secara spesifik tanggal seminar/sidang, status penguji (Penguji I atau II), judul skripsi, dan daftar poin masukan dari beliau saat ujian berlangsung agar dosen langsung ingat konteks naskahmu.',
+                    ],
+                    [
+                        'q' => 'Apakah boleh mengirim file revisi dengan format Word (.docx) atau harus PDF?',
+                        'a' => 'Jika dosen tidak meminta format khusus, gunakan PDF agar tata letak, font, dan tabel tidak berubah saat dibuka di HP/laptop dosen. Apabila dosen biasa memberi komentar langsung lewat fitur Review/Comment, kirimkan file .docx dan PDF sekaligus.',
+                    ],
+                ],
+                'cta_title' => 'Ada Coretan Revisi Dosen atau Penguji yang Bingung Cara Memperbaikinya?',
+                'cta_desc' => 'Foto catatan revisi dosenmu dan konsultasikan langkah perbaikannya langsung ke fitur Dosen AI 24 Jam di Workspace SkripsiLab AI.',
             ],
             [
                 'slug' => 'cara-menentukan-judul-skripsi-yang-cepat-acc-dosen',
