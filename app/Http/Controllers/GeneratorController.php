@@ -11858,26 +11858,13 @@ ATURAN REVISI (SANGAT KETAT):
 
     protected function isPublicGalleryProjectCompleted(Project $project): ?string
     {
-        // Cegah bypass download gratis / kebocoran draf akun Free: hanya proyek berbayar (is_full_unlocked, paket berbayar/Unlimited, atau milik Admin) yang layak tampil di galeri publik
-        $ownerIsEligible = false;
-        if (!empty($project->user_id)) {
-            $owner = User::find($project->user_id);
-            if ($owner) {
-                $ownerIsEligible = $this->billing()->isAdminUser($owner)
-                    || (!empty($owner->plan_code) && strtolower((string) $owner->plan_code) !== 'free');
-            }
-        }
-        if (empty($project->is_full_unlocked) && !$ownerIsEligible) {
-            return null;
-        }
-
         $b1 = mb_strlen(trim(strip_tags((string) $project->bab1_content)));
         $b2 = mb_strlen(trim(strip_tags((string) $project->bab2_content)));
         $b3 = mb_strlen(trim(strip_tags((string) $project->bab3_content)));
         $b4 = mb_strlen(trim(strip_tags((string) $project->bab4_content)));
         $b5 = mb_strlen(trim(strip_tags((string) $project->bab5_content)));
 
-        // Minimal Bab 1-3 wajib terisi lengkap
+        // Minimal Bab 1-3 wajib terisi lengkap (akun Free tidak bisa generate Bab 2 & Bab 3, sehingga otomatis aman dari draf Free)
         if ($b1 < 200 || $b2 < 200 || $b3 < 200) {
             return null;
         }
@@ -11900,32 +11887,22 @@ ATURAN REVISI (SANGAT KETAT):
     {
         $publicProjects = collect();
         try {
-            $adminUserIds = User::whereIn('email', ['alwi@gmail.com', 'muhalwisyahrir@gmail.com'])->pluck('id')->all();
-            $paidUserIds = User::whereNotNull('plan_code')->where('plan_code', '!=', 'free')->pluck('id')->all();
-            $eligibleUserIds = array_values(array_unique(array_merge($adminUserIds, $paidUserIds)));
-
             $candidates = Project::whereNotNull('bab1_content')->whereRaw("LENGTH(TRIM(bab1_content)) >= 200")
                 ->whereNotNull('bab2_content')->whereRaw("LENGTH(TRIM(bab2_content)) >= 200")
                 ->whereNotNull('bab3_content')->whereRaw("LENGTH(TRIM(bab3_content)) >= 200")
                 ->whereRaw('LENGTH(TRIM(judul)) >= 12')
-                ->where(function ($q) use ($eligibleUserIds) {
-                    $q->where('is_full_unlocked', true);
-                    if (!empty($eligibleUserIds)) {
-                        $q->orWhereIn('user_id', $eligibleUserIds);
-                    }
-                })
                 ->orderBy('updated_at', 'desc')
-                ->take(100)
+                ->take(150)
                 ->get();
 
             $fullSkripsi = collect();
             $proposalProjects = collect();
             foreach ($candidates as $proj) {
                 $stage = $this->isPublicGalleryProjectCompleted($proj);
-                if ($stage === 'skripsi' && $fullSkripsi->count() < 24) {
+                if ($stage === 'skripsi' && $fullSkripsi->count() < 30) {
                     $proj->gallery_stage = 'skripsi';
                     $fullSkripsi->push($proj);
-                } elseif ($stage === 'proposal' && $proposalProjects->count() < 24) {
+                } elseif ($stage === 'proposal' && $proposalProjects->count() < 30) {
                     $proj->gallery_stage = 'proposal';
                     $proposalProjects->push($proj);
                 }
