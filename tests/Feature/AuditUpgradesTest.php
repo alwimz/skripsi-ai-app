@@ -811,5 +811,37 @@ class AuditUpgradesTest extends TestCase
         ])->assertOk();
         $this->assertSame('success', $utf8Res->json('status'));
         $this->assertStringContainsString('Abdurohim et al., 2024', (string) $utf8Res->json('result'));
+
+        // 17. Verifikasi Admin bisa mengganti paket user dari UNLIMITED_3M ke Paket Hemat (forceReplace = true)
+        $unlimitedUser = \App\Models\User::factory()->create([
+            'name' => 'Rahmat Wamloly',
+            'email' => 'wamlolyr@gmail.com',
+            'plan_code' => 'unlimited_3m',
+            'plan_expires_at' => now()->addMonths(5),
+        ]);
+        // Proyek Bab 1-5 milik user Unlimited dengan is_full_unlocked = false wajib tetap tampil di Contoh Hasil publik
+        $unlimProj = \App\Models\Project::create([
+            'user_id' => $unlimitedUser->id,
+            'judul' => 'Analisis Sistem Rekomendasi Tanaman Pangan Berbasis Machine Learning di Maluku',
+            'prodi' => 'Teknik Informatika',
+            'metodologi' => 'R&D / Pengembangan Sistem',
+            'is_full_unlocked' => false,
+            'bab1_content' => str_repeat('Latar belakang penelitian sistem rekomendasi tanaman pangan di wilayah Maluku. ', 6),
+            'bab2_content' => str_repeat('Tinjauan pustaka algoritma machine learning dan kajian penelitian terdahulu. ', 6),
+            'bab3_content' => str_repeat('Metodologi pengembangan sistem prototyping dan pengujian akurasi model. ', 6),
+            'bab4_content' => str_repeat('Hasil evaluasi akurasi klasifikasi dan pembahasan temuan eksperimen. ', 6),
+            'bab5_content' => str_repeat('Kesimpulan penelitian serta saran pengembangan sistem rekomendasi selanjutnya. ', 6),
+            'daftar_pustaka' => 'Abdurohim et al. (2024). Machine Learning in Agriculture. Jurnal Informatika.',
+        ]);
+        $landingHtml = (string) $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('Analisis Sistem Rekomendasi Tanaman Pangan', $landingHtml);
+
+        $this->post(route('admin.users.plan', ['id' => $unlimitedUser->id]), [
+            'plan_code' => 'hemat',
+            'is_free_grant' => '1',
+        ])->assertRedirect();
+        $unlimitedUser->refresh();
+        $this->assertSame('hemat', $unlimitedUser->plan_code);
+        $this->assertGreaterThanOrEqual(3, (int) $unlimitedUser->project_quota_limit);
     }
 }

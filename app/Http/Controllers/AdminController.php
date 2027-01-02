@@ -327,7 +327,7 @@ class AdminController extends Controller
 
         // Aktivasi manual admin tidak mencetak komisi referral otomatis kecuali merupakan transaksi gateway nyata atau diizinkan eksplisit
         $referralTx = ($txRecord && $request->boolean('grant_referral')) ? $txRecord : null;
-        $this->billing->activatePackageForUser($user, $planCode, $referralTx);
+        $this->billing->activatePackageForUser($user, $planCode, $referralTx, true);
         if ($amount > 0) {
             $this->metaCapi->sendEvent('Purchase', $user, [
                 'content_name' => $plan['name'],

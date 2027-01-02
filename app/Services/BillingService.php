@@ -1315,7 +1315,7 @@ class BillingService
     /**
      * Aktivasi paket setelah pembayaran sukses (atau manual oleh Admin) + catat komisi referral 10%.
      */
-    public function activatePackageForUser(User $user, string $planCode, ?object $transaction = null): void
+    public function activatePackageForUser(User $user, string $planCode, ?object $transaction = null, bool $forceReplace = false): void
     {
         $this->ensureSchema();
         self::$cachedSoldCounts = null;
@@ -1324,7 +1324,7 @@ class BillingService
             return;
         }
 
-        DB::transaction(function () use ($user, $plan, $planCode, $transaction): void {
+        DB::transaction(function () use ($user, $plan, $planCode, $transaction, $forceReplace): void {
             $lockedUser = User::where('id', $user->id)->lockForUpdate()->first();
             if (!$lockedUser) {
                 return;
@@ -1333,11 +1333,11 @@ class BillingService
             $now = Carbon::now();
             $days = (int) ($plan['duration_days'] ?? 30);
             $currentExp = !empty($lockedUser->plan_expires_at) ? Carbon::parse($lockedUser->plan_expires_at) : null;
-            $hasActivePrevious = $currentExp && $currentExp->isFuture();
+            $hasActivePrevious = !$forceReplace && $currentExp && $currentExp->isFuture();
             $baseExp = $hasActivePrevious ? $currentExp : $now;
             $newExp = $baseExp->copy()->addDays($days);
 
-            // Bersihkan sisa kuota lama yang sudah hangus agar tidak hidup kembali saat membeli paket baru
+            // Bersihkan sisa kuota lama yang sudah hangus (atau saat Admin mengganti paket secara eksplisit)
             if (!$hasActivePrevious) {
                 $lockedUser->project_quota_limit = (int) ($lockedUser->project_quota_used ?? 0);
                 $lockedUser->paid_tool_limits = null;
@@ -1348,7 +1348,7 @@ class BillingService
                 $lockedUser->plan_code = $planCode;
                 $lockedUser->plan_expires_at = $newExp;
             } else {
-                if (!$this->isUnlimitedActive($lockedUser)) {
+                if ($forceReplace || !$this->isUnlimitedActive($lockedUser)) {
                     $lockedUser->plan_code = $planCode;
                 }
                 $lockedUser->project_quota_limit = (int) ($lockedUser->project_quota_limit ?? 0) + (int) ($plan['quota_projects'] ?? 1);

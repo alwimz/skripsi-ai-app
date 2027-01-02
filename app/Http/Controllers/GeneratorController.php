@@ -11858,13 +11858,16 @@ ATURAN REVISI (SANGAT KETAT):
 
     protected function isPublicGalleryProjectCompleted(Project $project): ?string
     {
-        // Cegah bypass download gratis / kebocoran draf akun Free: hanya proyek berbayar (is_full_unlocked) atau milik Admin yang layak tampil & diunduh di galeri publik
-        $ownerIsAdmin = false;
+        // Cegah bypass download gratis / kebocoran draf akun Free: hanya proyek berbayar (is_full_unlocked, paket berbayar/Unlimited, atau milik Admin) yang layak tampil di galeri publik
+        $ownerIsEligible = false;
         if (!empty($project->user_id)) {
             $owner = User::find($project->user_id);
-            $ownerIsAdmin = $owner ? $this->billing()->isAdminUser($owner) : false;
+            if ($owner) {
+                $ownerIsEligible = $this->billing()->isAdminUser($owner)
+                    || (!empty($owner->plan_code) && strtolower((string) $owner->plan_code) !== 'free');
+            }
         }
-        if (empty($project->is_full_unlocked) && !$ownerIsAdmin) {
+        if (empty($project->is_full_unlocked) && !$ownerIsEligible) {
             return null;
         }
 
@@ -11873,10 +11876,9 @@ ATURAN REVISI (SANGAT KETAT):
         $b3 = mb_strlen(trim(strip_tags((string) $project->bab3_content)));
         $b4 = mb_strlen(trim(strip_tags((string) $project->bab4_content)));
         $b5 = mb_strlen(trim(strip_tags((string) $project->bab5_content)));
-        $dp = mb_strlen(trim(strip_tags((string) $project->daftar_pustaka)));
 
-        // Minimal Bab 1-3 dan Daftar Pustaka wajib terisi lengkap
-        if ($b1 < 200 || $b2 < 200 || $b3 < 200 || $dp < 30) {
+        // Minimal Bab 1-3 wajib terisi lengkap
+        if ($b1 < 200 || $b2 < 200 || $b3 < 200) {
             return null;
         }
 
@@ -11890,13 +11892,7 @@ ATURAN REVISI (SANGAT KETAT):
             return null;
         }
 
-        // Hanya tampilkan sebagai Proposal selesai jika target proyeknya memang Proposal (bukan Full Skripsi yang baru sampai Bab 3)
-        $meta = $this->getProjectMeta($project);
-        $tahap = strtolower((string) ($meta['tahap_pengerjaan'] ?? ''));
-        if ($tahap !== '' && !str_contains($tahap, 'proposal')) {
-            return null;
-        }
-
+        // Bab 1-3 terisi lengkap tanpa Bab 4-5 -> Proposal selesai (Bab 1-3)
         return 'proposal';
     }
 
@@ -11905,29 +11901,31 @@ ATURAN REVISI (SANGAT KETAT):
         $publicProjects = collect();
         try {
             $adminUserIds = User::whereIn('email', ['alwi@gmail.com', 'muhalwisyahrir@gmail.com'])->pluck('id')->all();
-            $candidates = Project::whereNotNull('bab1_content')->whereRaw("CHAR_LENGTH(TRIM(bab1_content)) >= 200")
-                ->whereNotNull('bab2_content')->whereRaw("CHAR_LENGTH(TRIM(bab2_content)) >= 200")
-                ->whereNotNull('bab3_content')->whereRaw("CHAR_LENGTH(TRIM(bab3_content)) >= 200")
-                ->whereNotNull('daftar_pustaka')->whereRaw("CHAR_LENGTH(TRIM(daftar_pustaka)) >= 30")
-                ->whereRaw('CHAR_LENGTH(TRIM(judul)) >= 12')
-                ->where(function ($q) use ($adminUserIds) {
+            $paidUserIds = User::whereNotNull('plan_code')->where('plan_code', '!=', 'free')->pluck('id')->all();
+            $eligibleUserIds = array_values(array_unique(array_merge($adminUserIds, $paidUserIds)));
+
+            $candidates = Project::whereNotNull('bab1_content')->whereRaw("LENGTH(TRIM(bab1_content)) >= 200")
+                ->whereNotNull('bab2_content')->whereRaw("LENGTH(TRIM(bab2_content)) >= 200")
+                ->whereNotNull('bab3_content')->whereRaw("LENGTH(TRIM(bab3_content)) >= 200")
+                ->whereRaw('LENGTH(TRIM(judul)) >= 12')
+                ->where(function ($q) use ($eligibleUserIds) {
                     $q->where('is_full_unlocked', true);
-                    if (!empty($adminUserIds)) {
-                        $q->orWhereIn('user_id', $adminUserIds);
+                    if (!empty($eligibleUserIds)) {
+                        $q->orWhereIn('user_id', $eligibleUserIds);
                     }
                 })
                 ->orderBy('updated_at', 'desc')
-                ->take(60)
+                ->take(100)
                 ->get();
 
             $fullSkripsi = collect();
             $proposalProjects = collect();
             foreach ($candidates as $proj) {
                 $stage = $this->isPublicGalleryProjectCompleted($proj);
-                if ($stage === 'skripsi' && $fullSkripsi->count() < 12) {
+                if ($stage === 'skripsi' && $fullSkripsi->count() < 24) {
                     $proj->gallery_stage = 'skripsi';
                     $fullSkripsi->push($proj);
-                } elseif ($stage === 'proposal' && $proposalProjects->count() < 12) {
+                } elseif ($stage === 'proposal' && $proposalProjects->count() < 24) {
                     $proj->gallery_stage = 'proposal';
                     $proposalProjects->push($proj);
                 }
