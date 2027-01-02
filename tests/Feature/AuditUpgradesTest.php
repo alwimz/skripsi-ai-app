@@ -843,5 +843,23 @@ class AuditUpgradesTest extends TestCase
         $unlimitedUser->refresh();
         $this->assertSame('hemat', $unlimitedUser->plan_code);
         $this->assertGreaterThanOrEqual(3, (int) $unlimitedUser->project_quota_limit);
+
+        // 18. Verifikasi tabel 4 kolom dengan baris ringkasan "Jumlah sampel akhir" di kolom "No" otomatis digeser ke kolom 1 & lebar proporsional
+        $normTblRef = new \ReflectionMethod($ctrl, 'normalizeAcademicTableRowsForExport');
+        $normTblRef->setAccessible(true);
+        $pctTblRef = new \ReflectionMethod($ctrl, 'computeSmartAcademicColumnPercentages');
+        $pctTblRef->setAccessible(true);
+        $sampleTblRows = [
+            ['No', 'Kriteria Inklusi', 'Terpenuhi', 'Tidak Terpenuhi'],
+            ['1', 'LKPD Kabupaten Buru telah diaudit BPK RI', '4', ''],
+            ['2', 'Data PAD, DAU, dan Belanja Modal tersedia rinci', '4', ''],
+            ['Jumlah sampel akhir', '', '4', ''],
+        ];
+        $normRows = $normTblRef->invoke($ctrl, $sampleTblRows, true);
+        $this->assertSame('', $normRows[3][0]);
+        $this->assertSame('Jumlah sampel akhir', $normRows[3][1]);
+        $smart4Col = $pctTblRef->invoke($ctrl, $normRows, 4, true);
+        $this->assertSame('6%', $smart4Col[0]);
+        $this->assertGreaterThan(35.0, (float) rtrim($smart4Col[1], '%'));
     }
 }

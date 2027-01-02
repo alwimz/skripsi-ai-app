@@ -8614,8 +8614,9 @@ ATURAN REVISI (SANGAT KETAT):
 
                 $colCount = $maxCols;
                 $isFirstColNo = preg_match('/^(no|no\.?|#)$/i', trim($rows[0][0] ?? ''));
+                $rows = $this->normalizeAcademicTableRowsForExport($rows, (bool) $isFirstColNo);
 
-                // Distribusi lebar kolom cerdas berbasis profil isi sel (mendukung tabel jadwal Bulan ke-1..6, Black-Box, Akurasi Sensor 8 kolom, dst.)
+                // Distribusi lebar kolom cerdas berbasis profil isi sel (mendukung tabel 3-10 kolom, jadwal Bulan ke-1..6, Black-Box, Akurasi Sensor, dst.)
                 $colWidths = $this->computeSmartAcademicColumnPercentages($rows, $colCount, (bool) $isFirstColNo);
 
                 $totalTableChars = 0;
@@ -8932,20 +8933,40 @@ ATURAN REVISI (SANGAT KETAT):
      */
     /**
      * Hitung persentase lebar kolom tabel akademik secara adaptif dari isi sel nyata:
-     * - Kolom 'No' cukup 5%
+    /**
+     * Rapikan baris ringkasan/total (mis. "Jumlah sampel akhir", "Total", "Rata-rata") yang ditulis AI di kolom 0 ("No")
+     * saat kolom 1 kosong — geser otomatis ke kolom 1 agar tidak terpotong di kolom "No" yang sempit (PDF & Word).
+     */
+    private function normalizeAcademicTableRowsForExport(array $rows, bool $isFirstColNo): array
+    {
+        if (!$isFirstColNo || count($rows) < 2) {
+            return $rows;
+        }
+        foreach ($rows as $rIdx => $row) {
+            if ($rIdx === 0 || count($row) < 3) {
+                continue;
+            }
+            $c0 = trim(strip_tags((string) ($row[0] ?? '')));
+            $c1 = trim(strip_tags((string) ($row[1] ?? '')));
+            $isNonNumericLabel = $c0 !== '' && mb_strlen($c0, 'UTF-8') > 3 && !preg_match('/^\d+[a-z.\-]*$/i', $c0);
+            if ($isNonNumericLabel && ($c1 === '' || $c1 === '-' || $c1 === '—' || $c1 === '–')) {
+                $rows[$rIdx][1] = $rows[$rIdx][0];
+                $rows[$rIdx][0] = '';
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * Hitung lebar kolom tabel akademik secara proporsional berbasis konten sel.
+     * - Kolom 'No' cukup 5–7% (otomatis melebar bila masih ada label teks non-angka di kolom 0)
+     * - Kolom narasi panjang mendapat porsi lebih besar daripada kolom angka/status pendek
      * - Kolom centang jadwal ('Bulan ke-1..6' berisi '✓'/'-') cukup 8.5% sehingga kolom 'Kegiatan' mendapat ~44%
-     * - Kolom status pendek ('Status' berisi 'Valid'/'Lulus') cukup 9.5% sehingga kolom 'Modul/Skenario Uji' tidak memenggal kata
      */
     private function computeSmartAcademicColumnPercentages(array $rows, int $colCount, bool $isFirstColNo): array
     {
         if ($colCount === 2) {
             return ['36%', '64%'];
-        }
-        if ($colCount === 3) {
-            return $isFirstColNo ? ['7%', '43%', '50%'] : ['32%', '34%', '34%'];
-        }
-        if ($colCount === 4) {
-            return $isFirstColNo ? ['6%', '30%', '34%', '30%'] : ['24%', '28%', '24%', '24%'];
         }
 
         $bodyRows = array_slice($rows, 1);
@@ -8953,7 +8974,17 @@ ATURAN REVISI (SANGAT KETAT):
         $fixed = array_fill(0, $colCount, null);
 
         if ($isFirstColNo) {
-            $fixed[0] = 5.0;
+            $maxNoLen = 2;
+            foreach ($bodyRows as $br) {
+                $v0 = trim(strip_tags((string) ($br[0] ?? '')));
+                $maxNoLen = max($maxNoLen, mb_strlen($v0, 'UTF-8'));
+            }
+            if ($maxNoLen <= 4) {
+                $fixed[0] = $colCount >= 5 ? 5.0 : ($colCount === 4 ? 6.0 : 7.0);
+            } else {
+                // Jika kolom 0 masih memuat teks non-angka panjang (karena kolom 1 juga terisi), beri ruang lega agar tidak terpotong
+                $fixed[0] = min(20.0, max(12.0, $maxNoLen * 1.1));
+            }
         }
 
         for ($c = ($isFirstColNo ? 1 : 0); $c < $colCount; $c++) {
@@ -9318,6 +9349,7 @@ ATURAN REVISI (SANGAT KETAT):
                 }
 
                 $isFirstColNo = preg_match('/^(no|no\.?|#)$/i', trim($rows[0][0] ?? ''));
+                $rows = $this->normalizeAcademicTableRowsForExport($rows, (bool) $isFirstColNo);
                 $printableCm = max(10.0, 21.0 - $this->docxMarginLeftCm - $this->docxMarginRightCm);
                 $totalWidthTwips = (int) round(Converter::cmToTwip($printableCm));
                 // Distribusi proporsional lebar kolom Word berbasis profil isi sel (seragam dengan PDF)
